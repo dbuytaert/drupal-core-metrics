@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T06:23:34.112053+00:00",
+  "generatedAt": "2026-11-29T05:43:18.853219+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -8313,8 +8313,8 @@
         "2009": 198,
         "2010": 585,
         "2011": 1219,
-        "2012": 15250,
-        "2013": 22424,
+        "2012": 15249,
+        "2013": 22423,
         "2014": 34829,
         "2015": 24513,
         "2016": 11097,
@@ -8324,10 +8324,10 @@
         "2020": 3605,
         "2021": 9500,
         "2022": 6938,
-        "2023": 13216,
+        "2023": 13213,
         "2024": 32493,
-        "2025": 24745,
-        "2026": 33677
+        "2025": 24743,
+        "2026": 33729
       }
     }
   ],
@@ -42202,29 +42202,29 @@
     {
       "date": "2026-11",
       "production": {
-        "lines": 284156,
-        "objectOrientedLines": 276048,
+        "lines": 284201,
+        "objectOrientedLines": 276093,
         "cognitive": {
           "average": 2.69,
           "percentile95": 13
         },
         "lcom4": 2.28,
         "antipatterns": {
-          "magicKeys": 14873,
-          "deepArrays": 6947,
+          "magicKeys": 14871,
+          "deepArrays": 6939,
           "serviceLocators": 2303
         },
         "typeCoverage": {
-          "parameterTotal": 23540,
-          "parameterTyped": 15090,
-          "parameterPrecise": 11105,
-          "returnTotal": 15666,
-          "returnTyped": 2880,
-          "returnPrecise": 2071
+          "parameterTotal": 23544,
+          "parameterTyped": 15094,
+          "parameterPrecise": 11108,
+          "returnTotal": 15668,
+          "returnTyped": 2882,
+          "returnPrecise": 2073
         }
       },
       "test": {
-        "lines": 473843
+        "lines": 474164
       },
       "js": {
         "lines": 20069
@@ -42674,18 +42674,18 @@
             "antipatterns": 29
           },
           {
+            "name": "FieldPluginBase",
+            "file": "modules/views/src/Plugin/views/field/FieldPluginBase.php",
+            "cognitive": 284,
+            "cyclomatic": 237,
+            "antipatterns": 402
+          },
+          {
             "name": "ContentEntityBase",
             "file": "lib/Drupal/Core/Entity/ContentEntityBase.php",
             "cognitive": 283,
             "cyclomatic": 250,
             "antipatterns": 15
-          },
-          {
-            "name": "FieldPluginBase",
-            "file": "modules/views/src/Plugin/views/field/FieldPluginBase.php",
-            "cognitive": 274,
-            "cyclomatic": 233,
-            "antipatterns": 402
           },
           {
             "name": "ContentEntityStorageBase",
