@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T05:43:18.853219+00:00",
+  "generatedAt": "2026-11-30T06:18:35.652123+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -8315,19 +8315,19 @@
         "2011": 1219,
         "2012": 15249,
         "2013": 22423,
-        "2014": 34829,
-        "2015": 24513,
-        "2016": 11097,
-        "2017": 21506,
-        "2018": 12506,
-        "2019": 15261,
+        "2014": 34719,
+        "2015": 24498,
+        "2016": 11086,
+        "2017": 21469,
+        "2018": 12499,
+        "2019": 15258,
         "2020": 3605,
         "2021": 9500,
-        "2022": 6938,
+        "2022": 6920,
         "2023": 13213,
         "2024": 32493,
-        "2025": 24743,
-        "2026": 33729
+        "2025": 24742,
+        "2026": 33867
       }
     }
   ],
@@ -42202,17 +42202,17 @@
     {
       "date": "2026-11",
       "production": {
-        "lines": 284201,
-        "objectOrientedLines": 276093,
+        "lines": 284137,
+        "objectOrientedLines": 276029,
         "cognitive": {
-          "average": 2.69,
+          "average": 2.68,
           "percentile95": 13
         },
         "lcom4": 2.28,
         "antipatterns": {
-          "magicKeys": 14871,
-          "deepArrays": 6939,
-          "serviceLocators": 2303
+          "magicKeys": 14872,
+          "deepArrays": 6936,
+          "serviceLocators": 2304
         },
         "typeCoverage": {
           "parameterTotal": 23544,
@@ -42224,10 +42224,10 @@
         }
       },
       "test": {
-        "lines": 474164
+        "lines": 474436
       },
       "js": {
-        "lines": 20069
+        "lines": 20088
       },
       "dependencies": {
         "production": 59,
@@ -42341,13 +42341,6 @@
             "cognitive": 94,
             "cyclomatic": 64,
             "antipatterns": 106
-          },
-          {
-            "name": "SqlContentEntityStorageSchema::updateSharedTableSchema",
-            "file": "lib/Drupal/Core/Entity/Sql/SqlContentEntityStorageSchema.php",
-            "cognitive": 91,
-            "cyclomatic": 24,
-            "antipatterns": 3
           },
           {
             "name": "Renderer::doRender",
@@ -42593,16 +42586,16 @@
             "cognitive": 59,
             "cyclomatic": 18,
             "antipatterns": 20
+          },
+          {
+            "name": "TermStorage::loadTree",
+            "file": "modules/taxonomy/src/TermStorage.php",
+            "cognitive": 59,
+            "cyclomatic": 18,
+            "antipatterns": 2
           }
         ],
         "classes": [
-          {
-            "name": "SqlContentEntityStorageSchema",
-            "file": "lib/Drupal/Core/Entity/Sql/SqlContentEntityStorageSchema.php",
-            "cognitive": 585,
-            "cyclomatic": 339,
-            "antipatterns": 56
-          },
           {
             "name": "SqlContentEntityStorage",
             "file": "lib/Drupal/Core/Entity/Sql/SqlContentEntityStorage.php",
@@ -42616,6 +42609,13 @@
             "cognitive": 476,
             "cyclomatic": 445,
             "antipatterns": 384
+          },
+          {
+            "name": "SqlContentEntityStorageSchema",
+            "file": "lib/Drupal/Core/Entity/Sql/SqlContentEntityStorageSchema.php",
+            "cognitive": 408,
+            "cyclomatic": 316,
+            "antipatterns": 52
           },
           {
             "name": "SystemRequirementsHooks",
@@ -42734,7 +42734,7 @@
             "file": "lib/Drupal/Core/Theme/ThemePreprocess.php",
             "cognitive": 204,
             "cyclomatic": 93,
-            "antipatterns": 67
+            "antipatterns": 69
           },
           {
             "name": "ViewEditForm",
