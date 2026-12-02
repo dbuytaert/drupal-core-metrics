@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T14:23:19.575502+00:00",
+  "generatedAt": "2026-12-02T20:10:42.239004+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -7803,6 +7803,47 @@
           "StylesheetBytes": 926958
         }
       }
+    },
+    {
+      "date": "2026-12-02",
+      "commit": "54f8838c76386db2f6e1cdeb708f4141f29521c1",
+      "issue": 3637273,
+      "metrics": {
+        "umamiNodePageColdCache": {
+          "QueryCount": 194,
+          "CacheGetCount": 221,
+          "CacheSetCount": 229,
+          "ScriptBytes": 12091,
+          "StylesheetBytes": 34483
+        },
+        "umamiNodePageCoolCache": {
+          "QueryCount": 61,
+          "CacheGetCount": 164,
+          "CacheSetCount": 58
+        },
+        "umamiFrontPageColdCache": {
+          "QueryCount": 178,
+          "CacheGetCount": 225,
+          "CacheSetCount": 240
+        },
+        "administratorNodePage": {
+          "QueryCount": 261,
+          "ScriptBytes": 187160,
+          "StylesheetBytes": 78251
+        },
+        "umamiFrontAndRecipePages": {
+          "ScriptBytes": 12091,
+          "StylesheetBytes": 44791
+        },
+        "umamiFrontAndRecipePagesAuthenticated": {
+          "ScriptBytes": 60671,
+          "StylesheetBytes": 40149
+        },
+        "umamiNodeAddEditor": {
+          "ScriptBytes": 3041415,
+          "StylesheetBytes": 932910
+        }
+      }
     }
   ],
   "sourceCodeAge": [
@@ -8329,19 +8370,19 @@
         "2011": 1219,
         "2012": 15248,
         "2013": 22417,
-        "2014": 34715,
-        "2015": 24489,
-        "2016": 11081,
-        "2017": 21457,
-        "2018": 12483,
-        "2019": 15249,
-        "2020": 3604,
-        "2021": 9497,
-        "2022": 6916,
+        "2014": 34702,
+        "2015": 24479,
+        "2016": 11074,
+        "2017": 21455,
+        "2018": 12478,
+        "2019": 15232,
+        "2020": 3603,
+        "2021": 9493,
+        "2022": 6914,
         "2023": 13205,
-        "2024": 32467,
-        "2025": 24719,
-        "2026": 34067
+        "2024": 32241,
+        "2025": 24710,
+        "2026": 34170
       }
     }
   ],
@@ -42216,32 +42257,32 @@
     {
       "date": "2026-12",
       "production": {
-        "lines": 284210,
-        "objectOrientedLines": 276102,
+        "lines": 284017,
+        "objectOrientedLines": 275900,
         "cognitive": {
           "average": 2.68,
           "percentile95": 13
         },
         "lcom4": 2.28,
         "antipatterns": {
-          "magicKeys": 14873,
-          "deepArrays": 6939,
-          "serviceLocators": 2300
+          "magicKeys": 14875,
+          "deepArrays": 6942,
+          "serviceLocators": 2289
         },
         "typeCoverage": {
-          "parameterTotal": 23547,
-          "parameterTyped": 15097,
-          "parameterPrecise": 11111,
-          "returnTotal": 15668,
-          "returnTyped": 2882,
-          "returnPrecise": 2073
+          "parameterTotal": 23541,
+          "parameterTyped": 15087,
+          "parameterPrecise": 11101,
+          "returnTotal": 15662,
+          "returnTyped": 2876,
+          "returnPrecise": 2069
         }
       },
       "test": {
-        "lines": 474821
+        "lines": 474988
       },
       "js": {
-        "lines": 20098
+        "lines": 20095
       },
       "dependencies": {
         "production": 59,
@@ -42249,7 +42290,7 @@
       },
       "deprecations": {
         "classes": 14,
-        "methods": 38,
+        "methods": 39,
         "functions": 200,
         "properties": 6,
         "constants": 39,
@@ -42308,18 +42349,18 @@
             "antipatterns": 0
           },
           {
+            "name": "FieldViewsDataProvider::defaultFieldImplementation",
+            "file": "modules/views/src/FieldViewsDataProvider.php",
+            "cognitive": 101,
+            "cyclomatic": 61,
+            "antipatterns": 62
+          },
+          {
             "name": "SystemController::themesPage",
             "file": "modules/system/src/Controller/SystemController.php",
             "cognitive": 99,
             "cyclomatic": 45,
             "antipatterns": 10
-          },
-          {
-            "name": "FieldViewsDataProvider::defaultFieldImplementation",
-            "file": "modules/views/src/FieldViewsDataProvider.php",
-            "cognitive": 99,
-            "cyclomatic": 60,
-            "antipatterns": 60
           },
           {
             "name": "ThemePreprocess::preprocessTable",
@@ -42725,8 +42766,8 @@
           {
             "name": "DrupalKernel",
             "file": "lib/Drupal/Core/DrupalKernel.php",
-            "cognitive": 227,
-            "cyclomatic": 230,
+            "cognitive": 226,
+            "cyclomatic": 229,
             "antipatterns": 47
           },
           {
