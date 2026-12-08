@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T06:20:28.930143+00:00",
+  "generatedAt": "2026-12-08T09:54:05.571009+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -7844,6 +7844,88 @@
           "StylesheetBytes": 932910
         }
       }
+    },
+    {
+      "date": "2026-12-07",
+      "commit": "621f8b1aba54062b46720e649df476ad46de36e7",
+      "issue": 3642203,
+      "metrics": {
+        "umamiNodePageColdCache": {
+          "QueryCount": 194,
+          "CacheGetCount": 221,
+          "CacheSetCount": 229,
+          "ScriptBytes": 12091,
+          "StylesheetBytes": 34483
+        },
+        "umamiNodePageCoolCache": {
+          "QueryCount": 61,
+          "CacheGetCount": 164,
+          "CacheSetCount": 58
+        },
+        "umamiFrontPageColdCache": {
+          "QueryCount": 178,
+          "CacheGetCount": 225,
+          "CacheSetCount": 240
+        },
+        "administratorNodePage": {
+          "QueryCount": 261,
+          "ScriptBytes": 187160,
+          "StylesheetBytes": 78251
+        },
+        "umamiFrontAndRecipePages": {
+          "ScriptBytes": 12091,
+          "StylesheetBytes": 41248
+        },
+        "umamiFrontAndRecipePagesAuthenticated": {
+          "ScriptBytes": 60671,
+          "StylesheetBytes": 40149
+        },
+        "umamiNodeAddEditor": {
+          "ScriptBytes": 3041415,
+          "StylesheetBytes": 932910
+        }
+      }
+    },
+    {
+      "date": "2026-12-07",
+      "commit": "f9bfd8ee4f1c2c9d1c1b4049b4a1a35075fd628d",
+      "issue": 3621155,
+      "metrics": {
+        "umamiNodePageColdCache": {
+          "QueryCount": 194,
+          "CacheGetCount": 221,
+          "CacheSetCount": 229,
+          "ScriptBytes": 12091,
+          "StylesheetBytes": 34483
+        },
+        "umamiNodePageCoolCache": {
+          "QueryCount": 61,
+          "CacheGetCount": 164,
+          "CacheSetCount": 58
+        },
+        "umamiFrontPageColdCache": {
+          "QueryCount": 178,
+          "CacheGetCount": 225,
+          "CacheSetCount": 240
+        },
+        "administratorNodePage": {
+          "QueryCount": 261,
+          "ScriptBytes": 187160,
+          "StylesheetBytes": 78251
+        },
+        "umamiFrontAndRecipePages": {
+          "ScriptBytes": 12091,
+          "StylesheetBytes": 41248
+        },
+        "umamiFrontAndRecipePagesAuthenticated": {
+          "ScriptBytes": 60671,
+          "StylesheetBytes": 40149
+        },
+        "umamiNodeAddEditor": {
+          "ScriptBytes": 3041415,
+          "StylesheetBytes": 921973
+        }
+      }
     }
   ],
   "sourceCodeAge": [
@@ -8368,9 +8450,9 @@
         "2009": 198,
         "2010": 585,
         "2011": 1219,
-        "2012": 15248,
+        "2012": 15247,
         "2013": 22417,
-        "2014": 34702,
+        "2014": 34692,
         "2015": 24477,
         "2016": 11074,
         "2017": 21455,
@@ -8378,11 +8460,11 @@
         "2019": 15232,
         "2020": 3601,
         "2021": 9493,
-        "2022": 6914,
+        "2022": 6913,
         "2023": 13205,
-        "2024": 32241,
-        "2025": 24710,
-        "2026": 34205
+        "2024": 32237,
+        "2025": 24709,
+        "2026": 34248
       }
     }
   ],
@@ -42257,8 +42339,8 @@
     {
       "date": "2026-12",
       "production": {
-        "lines": 284048,
-        "objectOrientedLines": 275931,
+        "lines": 284074,
+        "objectOrientedLines": 275954,
         "cognitive": {
           "average": 2.68,
           "percentile95": 13
@@ -42267,7 +42349,7 @@
         "antipatterns": {
           "magicKeys": 14875,
           "deepArrays": 6942,
-          "serviceLocators": 2289
+          "serviceLocators": 2291
         },
         "typeCoverage": {
           "parameterTotal": 23541,
@@ -42279,10 +42361,10 @@
         }
       },
       "test": {
-        "lines": 478364
+        "lines": 478292
       },
       "js": {
-        "lines": 20104
+        "lines": 20107
       },
       "dependencies": {
         "production": 59,
@@ -42307,6 +42389,13 @@
             "antipatterns": 92
           },
           {
+            "name": "LibraryDiscoveryParser::buildByExtension",
+            "file": "lib/Drupal/Core/Asset/LibraryDiscoveryParser.php",
+            "cognitive": 135,
+            "cyclomatic": 47,
+            "antipatterns": 0
+          },
+          {
             "name": "HookCollectorPass::collectModuleHookImplementations",
             "file": "lib/Drupal/Core/Hook/HookCollectorPass.php",
             "cognitive": 128,
@@ -42325,13 +42414,6 @@
             "file": "lib/Drupal/Core/Entity/Query/Sql/Tables.php",
             "cognitive": 123,
             "cyclomatic": 50,
-            "antipatterns": 0
-          },
-          {
-            "name": "LibraryDiscoveryParser::buildByExtension",
-            "file": "lib/Drupal/Core/Asset/LibraryDiscoveryParser.php",
-            "cognitive": 122,
-            "cyclomatic": 46,
             "antipatterns": 0
           },
           {
@@ -42764,6 +42846,13 @@
             "antipatterns": 7
           },
           {
+            "name": "LibraryDiscoveryParser",
+            "file": "lib/Drupal/Core/Asset/LibraryDiscoveryParser.php",
+            "cognitive": 234,
+            "cyclomatic": 94,
+            "antipatterns": 7
+          },
+          {
             "name": "DrupalKernel",
             "file": "lib/Drupal/Core/DrupalKernel.php",
             "cognitive": 226,
@@ -42771,17 +42860,10 @@
             "antipatterns": 47
           },
           {
-            "name": "LibraryDiscoveryParser",
-            "file": "lib/Drupal/Core/Asset/LibraryDiscoveryParser.php",
-            "cognitive": 221,
-            "cyclomatic": 93,
-            "antipatterns": 7
-          },
-          {
             "name": "ModuleInstaller",
             "file": "lib/Drupal/Core/Extension/ModuleInstaller.php",
             "cognitive": 209,
-            "cyclomatic": 120,
+            "cyclomatic": 121,
             "antipatterns": 54
           },
           {
