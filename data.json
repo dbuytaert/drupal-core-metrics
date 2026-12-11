@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T13:04:54.045741+00:00",
+  "generatedAt": "2026-12-11T13:46:26.438706+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -8464,7 +8464,7 @@
         "2023": 13205,
         "2024": 32236,
         "2025": 24708,
-        "2026": 34285
+        "2026": 34533
       }
     }
   ],
@@ -42339,29 +42339,29 @@
     {
       "date": "2026-12",
       "production": {
-        "lines": 284103,
-        "objectOrientedLines": 275983,
+        "lines": 284351,
+        "objectOrientedLines": 276209,
         "cognitive": {
           "average": 2.68,
           "percentile95": 13
         },
         "lcom4": 2.28,
         "antipatterns": {
-          "magicKeys": 14875,
-          "deepArrays": 6942,
-          "serviceLocators": 2292
+          "magicKeys": 14909,
+          "deepArrays": 6954,
+          "serviceLocators": 2290
         },
         "typeCoverage": {
-          "parameterTotal": 23541,
-          "parameterTyped": 15087,
-          "parameterPrecise": 11101,
-          "returnTotal": 15662,
+          "parameterTotal": 23558,
+          "parameterTyped": 15102,
+          "parameterPrecise": 11110,
+          "returnTotal": 15674,
           "returnTyped": 2876,
           "returnPrecise": 2069
         }
       },
       "test": {
-        "lines": 478475
+        "lines": 478564
       },
       "js": {
         "lines": 20107
@@ -42371,7 +42371,7 @@
         "development": 81
       },
       "deprecations": {
-        "classes": 14,
+        "classes": 17,
         "methods": 39,
         "functions": 200,
         "properties": 6,
@@ -42384,8 +42384,8 @@
           {
             "name": "SystemRequirementsHooks::checkRequirements",
             "file": "modules/system/src/Hook/SystemRequirementsHooks.php",
-            "cognitive": 381,
-            "cyclomatic": 197,
+            "cognitive": 383,
+            "cyclomatic": 198,
             "antipatterns": 92
           },
           {
@@ -42757,8 +42757,8 @@
           {
             "name": "SystemRequirementsHooks",
             "file": "modules/system/src/Hook/SystemRequirementsHooks.php",
-            "cognitive": 384,
-            "cyclomatic": 204,
+            "cognitive": 386,
+            "cyclomatic": 205,
             "antipatterns": 93
           },
           {
