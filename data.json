@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T11:02:32.043049+00:00",
+  "generatedAt": "2026-12-17T04:43:30.252434+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -3164,7 +3164,7 @@
     },
     {
       "year": 2026,
-      "count": 19
+      "count": 20
     }
   ],
   "initiatives": [
@@ -8451,20 +8451,20 @@
         "2010": 585,
         "2011": 1219,
         "2012": 15247,
-        "2013": 22416,
+        "2013": 22414,
         "2014": 34692,
         "2015": 24477,
         "2016": 11074,
         "2017": 21455,
         "2018": 12474,
-        "2019": 15232,
+        "2019": 15216,
         "2020": 3601,
         "2021": 9493,
         "2022": 6912,
-        "2023": 13205,
+        "2023": 13204,
         "2024": 32236,
         "2025": 24698,
-        "2026": 34555
+        "2026": 34747
       }
     }
   ],
@@ -42339,8 +42339,8 @@
     {
       "date": "2026-12",
       "production": {
-        "lines": 284363,
-        "objectOrientedLines": 276221,
+        "lines": 284536,
+        "objectOrientedLines": 276394,
         "cognitive": {
           "average": 2.68,
           "percentile95": 13
@@ -42349,19 +42349,19 @@
         "antipatterns": {
           "magicKeys": 14909,
           "deepArrays": 6954,
-          "serviceLocators": 2290
+          "serviceLocators": 2295
         },
         "typeCoverage": {
-          "parameterTotal": 23559,
-          "parameterTyped": 15103,
-          "parameterPrecise": 11111,
+          "parameterTotal": 23561,
+          "parameterTyped": 15105,
+          "parameterPrecise": 11112,
           "returnTotal": 15674,
           "returnTyped": 2876,
           "returnPrecise": 2069
         }
       },
       "test": {
-        "lines": 478737
+        "lines": 478779
       },
       "js": {
         "lines": 20107
@@ -42571,6 +42571,13 @@
             "antipatterns": 0
           },
           {
+            "name": "FieldResolver::resolveInternalEntityQueryPath",
+            "file": "modules/jsonapi/src/Context/FieldResolver.php",
+            "cognitive": 75,
+            "cyclomatic": 35,
+            "antipatterns": 0
+          },
+          {
             "name": "SqlContentEntityStorage::loadMultipleCardinalityFields",
             "file": "lib/Drupal/Core/Entity/Sql/SqlContentEntityStorage.php",
             "cognitive": 72,
@@ -42603,13 +42610,6 @@
             "file": "includes/install.inc",
             "cognitive": 67,
             "cyclomatic": 30,
-            "antipatterns": 0
-          },
-          {
-            "name": "FieldResolver::resolveInternalEntityQueryPath",
-            "file": "modules/jsonapi/src/Context/FieldResolver.php",
-            "cognitive": 67,
-            "cyclomatic": 32,
             "antipatterns": 0
           },
           {
@@ -42937,6 +42937,13 @@
             "antipatterns": 136
           },
           {
+            "name": "TemporaryQueryGuard",
+            "file": "modules/jsonapi/src/Access/TemporaryQueryGuard.php",
+            "cognitive": 163,
+            "cyclomatic": 112,
+            "antipatterns": 11
+          },
+          {
             "name": "ArgumentPluginBase",
             "file": "modules/views/src/Plugin/views/argument/ArgumentPluginBase.php",
             "cognitive": 162,
@@ -42993,13 +43000,6 @@
             "antipatterns": 104
           },
           {
-            "name": "EntityResource",
-            "file": "modules/jsonapi/src/Controller/EntityResource.php",
-            "cognitive": 139,
-            "cyclomatic": 142,
-            "antipatterns": 4
-          },
-          {
             "name": "ConfigImporter",
             "file": "lib/Drupal/Core/Config/ConfigImporter.php",
             "cognitive": 138,
@@ -43019,6 +43019,13 @@
             "cognitive": 137,
             "cyclomatic": 118,
             "antipatterns": 70
+          },
+          {
+            "name": "EntityResource",
+            "file": "modules/jsonapi/src/Controller/EntityResource.php",
+            "cognitive": 137,
+            "cyclomatic": 141,
+            "antipatterns": 4
           },
           {
             "name": "ContentTranslationHooks",
@@ -43063,25 +43070,18 @@
             "antipatterns": 0
           },
           {
+            "name": "FieldResolver",
+            "file": "modules/jsonapi/src/Context/FieldResolver.php",
+            "cognitive": 128,
+            "cyclomatic": 83,
+            "antipatterns": 0
+          },
+          {
             "name": "OverviewTerms",
             "file": "modules/taxonomy/src/Form/OverviewTerms.php",
             "cognitive": 128,
             "cyclomatic": 88,
             "antipatterns": 111
-          },
-          {
-            "name": "InOperator",
-            "file": "modules/views/src/Plugin/views/filter/InOperator.php",
-            "cognitive": 127,
-            "cyclomatic": 93,
-            "antipatterns": 17
-          },
-          {
-            "name": "Container",
-            "file": "lib/Drupal/Component/DependencyInjection/Container.php",
-            "cognitive": 124,
-            "cyclomatic": 96,
-            "antipatterns": 0
           }
         ]
       }
