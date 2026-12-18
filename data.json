@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T04:43:30.252434+00:00",
+  "generatedAt": "2026-12-18T03:59:33.329914+00:00",
   "monthlyCommits": [
     {
       "date": "2000-05",
@@ -8452,19 +8452,19 @@
         "2011": 1219,
         "2012": 15247,
         "2013": 22414,
-        "2014": 34692,
+        "2014": 34690,
         "2015": 24477,
         "2016": 11074,
         "2017": 21455,
         "2018": 12474,
         "2019": 15216,
         "2020": 3601,
-        "2021": 9493,
+        "2021": 9479,
         "2022": 6912,
         "2023": 13204,
-        "2024": 32236,
-        "2025": 24698,
-        "2026": 34747
+        "2024": 32235,
+        "2025": 24694,
+        "2026": 34800
       }
     }
   ],
@@ -42339,8 +42339,8 @@
     {
       "date": "2026-12",
       "production": {
-        "lines": 284536,
-        "objectOrientedLines": 276394,
+        "lines": 284568,
+        "objectOrientedLines": 276412,
         "cognitive": {
           "average": 2.68,
           "percentile95": 13
@@ -42349,7 +42349,7 @@
         "antipatterns": {
           "magicKeys": 14909,
           "deepArrays": 6954,
-          "serviceLocators": 2295
+          "serviceLocators": 2296
         },
         "typeCoverage": {
           "parameterTotal": 23561,
@@ -42361,7 +42361,7 @@
         }
       },
       "test": {
-        "lines": 478779
+        "lines": 478961
       },
       "js": {
         "lines": 20107
@@ -42841,8 +42841,8 @@
           {
             "name": "Schema",
             "file": "modules/sqlite/src/Driver/Database/sqlite/Schema.php",
-            "cognitive": 239,
-            "cyclomatic": 188,
+            "cognitive": 240,
+            "cyclomatic": 189,
             "antipatterns": 7
           },
           {
@@ -42911,8 +42911,8 @@
           {
             "name": "Schema",
             "file": "modules/pgsql/src/Driver/Database/pgsql/Schema.php",
-            "cognitive": 174,
-            "cyclomatic": 170,
+            "cognitive": 175,
+            "cyclomatic": 171,
             "antipatterns": 2
           },
           {
@@ -43000,18 +43000,18 @@
             "antipatterns": 104
           },
           {
+            "name": "Schema",
+            "file": "modules/mysql/src/Driver/Database/mysql/Schema.php",
+            "cognitive": 139,
+            "cyclomatic": 132,
+            "antipatterns": 2
+          },
+          {
             "name": "ConfigImporter",
             "file": "lib/Drupal/Core/Config/ConfigImporter.php",
             "cognitive": 138,
             "cyclomatic": 114,
             "antipatterns": 14
-          },
-          {
-            "name": "Schema",
-            "file": "modules/mysql/src/Driver/Database/mysql/Schema.php",
-            "cognitive": 138,
-            "cyclomatic": 131,
-            "antipatterns": 2
           },
           {
             "name": "EntityReferenceItem",
