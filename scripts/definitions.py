@@ -12,7 +12,7 @@ import collections
 import re
 from decimal import ROUND_HALF_UP, Decimal
 from functools import cached_property
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 from facts import Content, Declaration, Entry, JavaScriptContent, PhpContent, StringKey, YamlContent
 
@@ -41,7 +41,7 @@ class File(NamedTuple):
     """A file of a snapshot, its path relative to the snapshot's root."""
     prefix: str
     path: str
-    content: Optional[Content]
+    content: Content | None
 
 
 class Function(NamedTuple):
@@ -58,7 +58,7 @@ class Score(NamedTuple):
     """An antipattern found in a file, scored for the function it sits in, or None at file level."""
     pattern: str
     file: File
-    function: Optional[Declaration]
+    function: Declaration | None
     score: int
 
 
@@ -103,7 +103,7 @@ def two_decimals(value: float) -> float | int:
     return int(rounded) if rounded == rounded.to_integral_value() else float(rounded)
 
 
-def yaml_format(extension: str, path: str) -> Optional[str]:
+def yaml_format(extension: str, path: str) -> str | None:
     """The YAML format a file inside an extension belongs to, or None. At the extension's root,
     <name>.<format>.yml (routing, links.menu). Below it, <item>.<format>.yml (components), or a plain
     .yml file named by the top directory holding it (migrations, layouts). config/schema holds schema
@@ -254,18 +254,17 @@ class Snapshot:
     # =============================================================================
 
     @cached_property
-    def dependencies(self) -> Optional[dict]:
+    def dependencies(self) -> dict | None:
         """Third-party Composer packages in the lock, direct and transitive, leaving out Drupal's own
         (drupal/core and its Composer plugins). The lock sat in core/ before settling at the repository
         root at different times, never both at once. A lock written before Composer split out development packages has
         no development count, which is not the same as zero."""
-        def third_party(names: Optional[tuple[str, ...]]) -> Optional[int]:
+        def third_party(names: tuple[str, ...] | None) -> int | None:
             return None if names is None else sum(not name.startswith("drupal/") for name in names)
         for entry in self.entries:
-            if entry.path in ("composer.lock", "core/composer.lock"):
-                if entry.content.valid:
-                    return {"production": third_party(entry.content.packages),
-                            "development": third_party(entry.content.development)}
+            if entry.path in ("composer.lock", "core/composer.lock") and entry.content.valid:
+                return {"production": third_party(entry.content.packages),
+                        "development": third_party(entry.content.development)}
         return None
 
     # =============================================================================
@@ -309,7 +308,7 @@ class Snapshot:
     # =============================================================================
 
     @cached_property
-    def class_cohesion(self) -> Optional[float | int]:
+    def class_cohesion(self) -> float | None:
         """Class cohesion: LCOM4 averaged over named classes, traits and enums with a method body.
         Interfaces have no method bodies, so no LCOM4, and anonymous classes are inline throwaways."""
         values = [declaration.lcom4 for _, declaration in self.production_declarations

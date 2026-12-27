@@ -15,9 +15,10 @@ import re
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import IO, Iterator
 
 EXTRACTOR = Path(__file__).parent / "extract-facts.php"
 
@@ -34,8 +35,8 @@ class FactError(RuntimeError):
 
 @fact
 class Argument:
-    name: Optional[str]
-    value: Optional[str]
+    name: str | None
+    value: str | None
 
 
 @fact
@@ -46,26 +47,26 @@ class Attribute:
 
 @fact
 class Declaration:
-    parent: Optional[Declaration]
+    parent: Declaration | None
     kind: str
-    name: Optional[str]
-    resolved_name: Optional[str]
-    doc: Optional[str]
+    name: str | None
+    resolved_name: str | None
+    doc: str | None
     attributes: tuple[Attribute, ...]
     extends: tuple[str, ...]
     implements: tuple[str, ...]
-    lcom4: Optional[int]
-    has_body: Optional[bool]
-    visibility: Optional[str]
-    parameter_types: tuple[Optional[tuple[str, ...]], ...]
-    return_type: Optional[tuple[str, ...]]
-    cognitive: Optional[int]
-    cyclomatic: Optional[int]
+    lcom4: int | None
+    has_body: bool | None
+    visibility: str | None
+    parameter_types: tuple[tuple[str, ...] | None, ...]
+    return_type: tuple[str, ...] | None
+    cognitive: int | None
+    cyclomatic: int | None
 
 
 @fact
 class StringKey:
-    function: Optional[Declaration]
+    function: Declaration | None
     syntax: str
     name: str
     line: int
@@ -73,12 +74,12 @@ class StringKey:
 
 @fact
 class ServiceLocatorCall:
-    function: Optional[Declaration]
+    function: Declaration | None
 
 
 @fact
 class ArrayDepth:
-    function: Optional[Declaration]
+    function: Declaration | None
     depth: int
     occurrences: int
 
@@ -97,7 +98,7 @@ class PhpContent:
     function_line_count: int
     code_line_runs: tuple[tuple[int, int], ...]
     opening_comments: str
-    literal_only: Optional[bool]
+    literal_only: bool | None
     text_functions: tuple[str, ...]
     declarations: tuple[Declaration, ...]
     string_keys: tuple[StringKey, ...]
@@ -114,7 +115,7 @@ class JavaScriptContent:
 @fact
 class ServiceKey:
     name: str
-    value: Optional[str]
+    value: str | None
 
 
 @fact
@@ -127,7 +128,7 @@ class YamlContent:
 class ComposerLock:
     valid: bool
     packages: tuple[str, ...]
-    development: Optional[tuple[str, ...]]
+    development: tuple[str, ...] | None
 
 
 Content = PhpContent | JavaScriptContent | YamlContent | ComposerLock
@@ -136,14 +137,15 @@ Content = PhpContent | JavaScriptContent | YamlContent | ComposerLock
 @fact
 class Entry:
     path: str
-    content: Optional[Content]
+    content: Content | None
 
 
-def file_kind(path: str) -> Optional[str]:
+def file_kind(path: str) -> str | None:
     """What the extractor reads a file as, from its name, or None for a file it does not read. PHP
-    files carry the extensions Drupal gives them, Drupal 7's .test files among them. TypeScript reads as JavaScript although Core has never shipped
-    one of its own: the single .ts file in its history is a third-party test fixture, left out twice
-    over, so that clause is forward-looking and untested on purpose."""
+    files carry the extensions Drupal gives them, Drupal 7's .test files among them. TypeScript
+    reads as JavaScript although Core has never shipped one of its own: the single .ts file in its
+    history is a third-party test fixture, left out twice over, so that clause is forward-looking
+    and untested on purpose."""
     name = path.rpartition("/")[2]
     if name == "composer.lock":
         return "composer-lock"
@@ -163,28 +165,33 @@ def is_php_script(start: bytes) -> bool:
     return start.startswith(b"<?php") or (start.startswith(b"#!") and b"php" in start.split(b"\n", 1)[0])
 
 
+@contextmanager
+def blob_contents(repository: Path, blobs: list[str]) -> Iterator[IO[bytes]]:
+    """A stream of the contents of these blobs, as git cat-file --batch writes them."""
+    with tempfile.TemporaryFile() as names:
+        names.write("".join(f"{blob}\n" for blob in blobs).encode())
+        names.seek(0)
+        with subprocess.Popen(["git", "cat-file", "--batch"], cwd=repository,
+                              stdin=names, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            yield process.stdout
+
+
 def php_scripts(repository: Path, blobs: list[str]) -> set[str]:
     """The contents among these that PHP runs. A file whose name says nothing about what it holds is
     read from the start, because an extension is a convention a file can simply not follow."""
     if not blobs:
         return set()
     scripts = set()
-    with tempfile.TemporaryFile() as names:
-        names.write("".join(f"{blob}\n" for blob in blobs).encode())
-        names.seek(0)
-        blob_contents = subprocess.Popen(["git", "cat-file", "--batch"], cwd=repository,
-                                         stdin=names, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    with blob_contents(repository, blobs) as contents:
         for blob in blobs:
-            header = blob_contents.stdout.readline().split()
+            header = contents.readline().split()
             if len(header) != 3:
                 raise FactError(f"git cat-file --batch did not return the content of {blob}")
             # The content, then the newline git writes after it, so the next header lines up.
-            start = blob_contents.stdout.read(int(header[2]))[:OPENING_BYTES]
-            blob_contents.stdout.read(1)
+            start = contents.read(int(header[2]))[:OPENING_BYTES]
+            contents.read(1)
             if is_php_script(start):
                 scripts.add(blob)
-        blob_contents.stdout.close()
-        blob_contents.wait()
     return scripts
 
 
@@ -194,7 +201,7 @@ def measure(repository: Path, commits: list[str]) -> dict[str, tuple[Entry, ...]
     unnamed = sorted({blob for entries in trees.values() for path, blob in entries if file_kind(path) is None})
     scripts = php_scripts(repository, unnamed)
 
-    def kind(path: str, blob: str) -> Optional[str]:
+    def kind(path: str, blob: str) -> str | None:
         """What a file is read as: what its name says, or, where its name says nothing, its content."""
         return file_kind(path) or ("php" if blob in scripts else None)
 
@@ -241,20 +248,13 @@ def extract_all(repository: Path, wanted: set[tuple[str, str]]) -> dict[tuple[st
 def extract(repository: Path, kind: str, blobs: list[str]) -> list[dict]:
     """The extractor's facts for a batch of contents of one kind, as parsed JSON."""
     # A content git cannot read reaches the extractor as "<hash> missing", which it rejects on stderr.
-    with tempfile.TemporaryFile() as names:
-        names.write("".join(f"{blob}\n" for blob in blobs).encode())
-        names.seek(0)
-        blob_contents = subprocess.Popen(["git", "cat-file", "--batch"], cwd=repository,
-                                         stdin=names, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        extractor = subprocess.Popen(["php", "-dshort_open_tag=1", "-ddisplay_errors=stderr", str(EXTRACTOR), kind],
-                                     stdin=blob_contents.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        blob_contents.stdout.close()
-        output, errors = extractor.communicate()
-        blob_contents.wait()
-        # A warning PHP reports before the extractor's own handler exists still means a fact may be wrong.
-        if extractor.returncode != 0 or errors:
-            raise FactError(f"extract-facts.php {kind} failed: {errors.decode().strip()[-2000:]}")
-    return [json.loads(line) for line in output.splitlines()]
+    with blob_contents(repository, blobs) as contents:
+        extractor = subprocess.run(["php", "-dshort_open_tag=1", "-ddisplay_errors=stderr", str(EXTRACTOR), kind],
+                                   stdin=contents, capture_output=True)
+    # A warning PHP reports before the extractor's own handler exists still means a fact may be wrong.
+    if extractor.returncode != 0 or extractor.stderr:
+        raise FactError(f"extract-facts.php {kind} failed: {extractor.stderr.decode().strip()[-2000:]}")
+    return [json.loads(line) for line in extractor.stdout.splitlines()]
 
 
 def content(kind: str, facts: dict) -> Content:

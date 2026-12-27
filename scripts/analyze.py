@@ -20,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, NamedTuple, Optional
+from typing import Iterable, NamedTuple
 
 import definitions
 import facts
@@ -160,7 +160,7 @@ def landed_commits(repository: Path, *paths: str) -> list[LandedCommit]:
     return sorted(landed, key=lambda commit: commit.timestamp, reverse=True)
 
 
-def snapshot_commit(landed: list[LandedCommit], target_date: str) -> Optional[str]:
+def snapshot_commit(landed: list[LandedCommit], target_date: str) -> str | None:
     """The commit core stood at by the end of target_date in UTC: the latest change landed
     by then, or None before the first. `landed` is newest first."""
     end_of_day = datetime.strptime(target_date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() + 86399
@@ -844,12 +844,12 @@ def main():
     running_month = now.strftime("%Y-%m")
     landed = landed_commits(drupal_dir)
     planned = plan_snapshots(landed, git(drupal_dir, "rev-parse", "HEAD").strip(), now)
-    snapshots, sourceCodeAge = analyze_snapshots(drupal_dir, planned)
-    log_info(f"Dated source code age across {len(sourceCodeAge)} years")
+    snapshots, source_code_age = analyze_snapshots(drupal_dir, planned)
+    log_info(f"Dated source code age across {len(source_code_age)} years")
 
-    monthlyCommits = get_commits_per_month(landed, running_month)
-    yearlyCommits = get_commits_per_year(monthlyCommits, running_month)
-    log_info(f"Counted commits across {len(monthlyCommits)} months")
+    monthly_commits = get_commits_per_month(landed, running_month)
+    yearly_commits = get_commits_per_year(monthly_commits, running_month)
+    log_info(f"Counted commits across {len(monthly_commits)} months")
 
     contributors = get_contributors_per_year(collect_credit_history(drupal_dir), running_month)
     log_info(f"Counted contributors across {len(contributors)} years")
@@ -858,26 +858,26 @@ def main():
     initiatives = get_initiative_commits(landed, repos_dir, running_month)
     log_info(f"Counted initiative commits across {len(initiatives)} months")
 
-    securityAdvisories = get_security_advisories(drupal_dir, running_month)
-    log_info(f"Found security advisories across {len(securityAdvisories)} years")
+    security_advisories = get_security_advisories(drupal_dir, running_month)
+    log_info(f"Found security advisories across {len(security_advisories)} years")
 
-    pagePerformance = get_page_performance(drupal_dir)
-    log_info(f"Found {len(pagePerformance)} rows of pinned page performance metrics")
+    page_performance = get_page_performance(drupal_dir)
+    log_info(f"Found {len(page_performance)} rows of pinned page performance metrics")
 
-    snapshots, surfaceArea = separate_surface_area(snapshots)
+    snapshots, surface_area = separate_surface_area(snapshots)
 
     # Build final data structure.
     data = {
         "generatedAt": now.isoformat(),
-        "monthlyCommits": monthlyCommits,
-        "yearlyCommits": yearlyCommits,
+        "monthlyCommits": monthly_commits,
+        "yearlyCommits": yearly_commits,
         "contributors": contributors,
-        "securityAdvisories": securityAdvisories,
+        "securityAdvisories": security_advisories,
         "initiatives": initiatives,
-        "pagePerformance": pagePerformance,
-        "sourceCodeAge": sourceCodeAge,
+        "pagePerformance": page_performance,
+        "sourceCodeAge": source_code_age,
         "snapshots": snapshots,
-        "surfaceArea": surfaceArea,
+        "surfaceArea": surface_area,
     }
 
     refuse_degraded_write(data, data_file, allow_shrink)

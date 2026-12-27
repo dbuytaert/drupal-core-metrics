@@ -77,7 +77,6 @@
         .section-header { margin: 2.25rem 0 1rem; scroll-margin-top: 1rem; }
         .section-header h2 { font-size: 1.4rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.15rem; }
         .section-header p { font-size: 0.9rem; color: var(--text-secondary); margin: 0; max-width: 72ch; }
-        .section-header p + p { margin-top: 0.5rem; }
         .metric-list { font-size: 0.8125rem; color: var(--text-secondary); margin: 0 0 1rem 0; padding-left: 1.25rem; line-height: 1.6; }
         .metric-list li { margin-bottom: 0.125rem; }
         .metric-list strong { color: var(--text-primary); font-weight: 500; }
@@ -118,7 +117,7 @@
         <header>
             <h1>Drupal Core Metrics</h1>
             <p class="header-meta" id="last-updated">Loading...</p>
-            <p class="executive-summary">The charts below tell the story of a changing code base. Dashed vertical lines marked D7 to D11 are Drupal major releases.</p>
+            <p class="executive-summary">The charts below tell the story of a changing code base. Dashed vertical lines mark Drupal's major releases.</p>
             <p class="executive-summary">By tracking these metrics, we hope to inform decisions about both code quality and developer experience.</p>
             <p class="executive-summary" id="time-range-container" style="display: none;">
                 Time range:
@@ -134,8 +133,8 @@
         // One system: semantic tokens live in CSS vars; charts draw series from
         // these. CATEGORICAL = fixed slots for taxonomy stacks (assign by position,
         // never cycle). AGE_RAMP = the sequential ramp for Source code age;
-        // contributor generations have their own GENERATION_COLORS. Validated with the dataviz skill (categorical worst-adjacent CVD
-        // dE 23.7; ramp lightness-monotonic).
+        // contributor generations have their own GENERATION_COLORS. Validated with the
+        // dataviz skill (categorical worst-adjacent CVD dE 23.7; ramp lightness-monotonic).
         const colors = { production: '#0678be', percentile: '#8850a6', test: '#12897d' };
         const CATEGORICAL = ['#0678be', '#5c9a33', '#8850a6', '#d2495a', '#3f9bd4', '#12897d', '#235a95', '#c74d8a'];
         // Light blue to deep indigo rather than one hue: the newest steps drift toward
@@ -206,7 +205,6 @@
             { major: 10, date: '2022-12' },
             { major: 11, date: '2024-08' },
         ];
-
 
         // Reference annotations, so drawn over the data: under filled areas the lines and
         // labels disappeared.
@@ -306,6 +304,7 @@
         Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
         Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim();
         Chart.defaults.maintainAspectRatio = false;
+        Object.assign(Chart.defaults.interaction, { mode: 'index', intersect: false });
         Chart.defaults.scale.grid.color = '#e2e8f0';
         Chart.defaults.plugins.tooltip.padding = 12;
 
@@ -364,7 +363,6 @@
         // of series and whether they are stacked.
         function baseChartOptions({ legend, stacked, x, y, yTitle, tooltip }) {
             return {
-                interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     // Stacked charts list the top layer first, the order the eye reads them, in
                     // the legend and the tooltip alike.
@@ -872,7 +870,6 @@
                     },
                     options: {
                         layout: { padding: { right: 108 } },
-                        interaction: { intersect: false, mode: 'index' },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
@@ -1040,7 +1037,7 @@
                 plugins: [endLabels, { id: 'popoverListeners', afterDestroy: () => documentListeners.abort() }],
                 options: {
                     layout: { padding: { right: Math.ceil(labelWidth) + 10 } },
-                    interaction: { mode: 'nearestStep', intersect: false },
+                    interaction: { mode: 'nearestStep' },
                     plugins: {
                         // Line samples rather than dots when a dash carries meaning, so
                         // the legend shows it; a dot cannot be dashed. Chart.js builds a
@@ -1620,7 +1617,6 @@
                 },
                 options: {
                     layout: { padding: { right: 90 } },
-                    interaction: { intersect: false, mode: 'index' },
                     plugins: {
                         legend: { display: false },
                         tooltip: {
