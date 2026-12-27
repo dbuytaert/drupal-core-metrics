@@ -157,9 +157,6 @@
         // because of it, and a larger square is closer to the area it names.
         const SQUARE_LEGEND_LABELS = { usePointStyle: false, boxWidth: 14, boxHeight: 14 };
 
-        // Every bar chart's bars: wide, with a thin white seam between stacked segments.
-        const BAR_STYLE = { borderColor: '#ffffff', borderWidth: { top: 1 }, barPercentage: 1, categoryPercentage: 0.82 };
-
         // The font of labels drawn on the chart itself, next to the lines they name.
         const LABEL_FONT = '600 12px -apple-system, sans-serif';
 
@@ -210,35 +207,10 @@
 
 
 
-        // Threshold bands are background context, so they draw behind the data in
-        // beforeDraw. Release markers are reference annotations, so they draw on top of
-        // the data in afterDatasetsDraw, otherwise the lines and D-labels disappear
-        // under filled areas and the source-code-age streamgraph bands.
-        const thresholdBandsPlugin = {
-            id: 'thresholdBands',
-            beforeDraw: (chart) => {
-                const { ctx: context, chartArea, scales, options } = chart;
-                if (!chartArea || options.plugins?.thresholdBands?.metric !== 'cognitive') return;
-
-                const yScale = scales.y;
-                const { left, right, top, bottom } = chartArea;
-
-                context.save();
-                context.beginPath();
-                context.rect(left, top, right - left, bottom - top);
-                context.clip();
-
-                // SonarSource's default gate: a method above cognitive complexity 15
-                // is flagged as too hard to follow. Green below it, amber above; no
-                // invented higher tier.
-                const y15 = yScale.getPixelForValue(15);
-                context.fillStyle = 'rgba(34, 160, 90, 0.08)';
-                context.fillRect(left, y15, right - left, bottom - y15);
-                context.fillStyle = 'rgba(230, 150, 30, 0.10)';
-                context.fillRect(left, top, right - left, y15 - top);
-
-                context.restore();
-            },
+        // Reference annotations, so drawn over the data: under filled areas the lines and
+        // labels disappeared.
+        const releaseMarkersPlugin = {
+            id: 'releaseMarkers',
             afterDatasetsDraw: (chart) => {
                 const { ctx: context, chartArea, scales, options } = chart;
                 // Bar charts get none: a bar spans its whole period, and where bars reach
@@ -307,7 +279,7 @@
                 context.restore();
             }
         };
-        Chart.register(thresholdBandsPlugin);
+        Chart.register(releaseMarkersPlugin);
 
         // The step nearest the pointer, leaving out the points that only end a line: today,
         // or where core stopped pinning a value. Chart.js's own "nearest" landed on those
@@ -333,43 +305,6 @@
         Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
         Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim();
 
-        // Hatches the bars a dataset marks in `hatched`, one flag per bar, with white
-        // diagonal stripes. An overlay rather than a pattern fill, so the bar keeps the
-        // plain color the legend, the hover highlight and the bar labels all read.
-        const hatchedBarsPlugin = {
-            id: 'hatchedBars',
-            afterDatasetsDraw: (chart) => {
-                const context = chart.ctx;
-                chart.data.datasets.forEach((dataset, index) => {
-                    if (!dataset.hatched || !chart.isDatasetVisible(index)) return;
-                    chart.getDatasetMeta(index).data.forEach((bar, barIndex) => {
-                        const { x, y, base, width } = bar.getProps(['x', 'y', 'base', 'width'], true);
-                        const top = Math.min(y, base);
-                        const height = Math.abs(base - y);
-                        if (!dataset.hatched[barIndex] || height < 1) return;
-                        const left = x - width / 2;
-                        context.save();
-                        context.beginPath();
-                        context.rect(left, top, width, height);
-                        context.clip();
-                        // A light wash first, so hatched bars recede behind the solid ones.
-                        context.fillStyle = 'rgba(255, 255, 255, 0.3)';
-                        context.fillRect(left, top, width, height);
-                        context.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-                        context.lineWidth = 2;
-                        context.beginPath();
-                        for (let offset = -height; offset < width; offset += 7) {
-                            context.moveTo(left + offset, top + height);
-                            context.lineTo(left + offset + height, top);
-                        }
-                        context.stroke();
-                        context.restore();
-                    });
-                });
-            }
-        };
-        Chart.register(hatchedBarsPlugin);
-
         // WCAG relative luminance of a #rrggbb color.
         const luminanceOf = color => {
             const channel = offset => {
@@ -385,42 +320,6 @@
             const luminance = luminanceOf(color);
             return (luminance + 0.05) / (luminanceOf(DARK_INK) + 0.05) > 1.05 / (luminance + 0.05) ? DARK_INK : '#ffffff';
         };
-
-        // Writes each segment's value on the newest bar of every bar chart, so its
-        // takeaway can be read without matching segments against gridlines. A count
-        // unless the chart passes a format, as the share charts do.
-        const lastBarLabelsPlugin = {
-            id: 'lastBarLabels',
-            afterDatasetsDraw: (chart) => {
-                if (chart.config.type !== 'bar') return;
-                // The raw config, because Chart.js calls functions in resolved options
-                // as scriptable options.
-                const format = chart.config.options.plugins?.lastBarLabels?.format || (value => value.toLocaleString());
-                const context = chart.ctx;
-                context.save();
-                context.font = '600 10px -apple-system, sans-serif';
-                context.textAlign = 'center';
-                context.textBaseline = 'middle';
-                chart.data.datasets.forEach((dataset, index) => {
-                    const bar = chart.getDatasetMeta(index).data.at(-1);
-                    const value = dataset.data.at(-1);
-                    if (!chart.isDatasetVisible(index) || !bar || !value || Math.abs(bar.base - bar.y) < 14) return;
-                    const text = format(value);
-                    if (dataset.hatched?.at(-1)) {
-                        // White stripes swallow white text, so dark text with a white halo.
-                        context.strokeStyle = '#ffffff';
-                        context.lineWidth = 3;
-                        context.strokeText(text, bar.x, (bar.y + bar.base) / 2);
-                        context.fillStyle = DARK_INK;
-                    } else {
-                        context.fillStyle = inkOn(dataset.backgroundColor);
-                    }
-                    context.fillText(text, bar.x, (bar.y + bar.base) / 2);
-                });
-                context.restore();
-            }
-        };
-        Chart.register(lastBarLabelsPlugin);
 
         function escapeHtml(text) {
             // Escapes quotes too, since the result is interpolated into HTML attributes.
@@ -446,254 +345,338 @@
             };
         }
 
-        // Shared chart options. The line and bar charts differ only in a handful of
-        // settings, so this builds the common Chart.js options object and folds in
-        // the per-chart specifics. The returned object is plain and mutable (the
-        // Absolute/Relative toggle mutates scales.y and the tooltip in place).
-        function baseChartOptions({ legend = true, stacked = false, yearTicks = true, yTitle, yMin, yMax, ySuggestedMax, yBeginAtZero = false, yTicksCallback, tooltipCallbacks, thresholdMetric, layeredLegend = false, lastBarLabels } = {}) {
-            const y = { stacked, beginAtZero: yBeginAtZero, grid: { color: '#e2e8f0' } };
-            if (yMin !== undefined) y.min = yMin;
-            if (yMax !== undefined) y.max = yMax;
-            if (ySuggestedMax !== undefined) y.suggestedMax = ySuggestedMax;
-            if (yTitle) y.title = { display: true, text: yTitle };
-            if (yTicksCallback) y.ticks = { callback: yTicksCallback };
-
-            const plugins = {
-                // A layered chart gets square swatches and hover-to-highlight.
-                legend: layeredLegend
-                    ? { display: legend, position: 'top', labels: { ...SQUARE_LEGEND_LABELS, padding: 15 }, ...HIGHLIGHT_LAYER_ON_LEGEND_HOVER }
-                    : { display: legend, position: 'top', labels: { usePointStyle: true, padding: 15 } },
-                tooltip: { backgroundColor: 'rgba(0, 0, 0, 0.8)', padding: 12 }
-            };
-            if (tooltipCallbacks) plugins.tooltip.callbacks = tooltipCallbacks;
-            if (thresholdMetric) plugins.thresholdBands = { metric: thresholdMetric };
-            if (lastBarLabels) plugins.lastBarLabels = lastBarLabels;
-
-            return {
-                responsive: true,
-                maintainAspectRatio: false,
-                interaction: { intersect: false, mode: 'index' },
-                plugins,
-                scales: {
-                    x: yearTicks ? { ...yearAxis(), stacked, grid: { display: false } } : { stacked, grid: { display: false }, ticks: { maxRotation: 0 } },
-                    y
-                }
-            };
-        }
-
-        // Multi-series line chart with an Absolute/Relative toggle. Relative mode
-        // shows each series as a percentage of the per-point total; Chart.js has no
-        // native 100%-stacked mode, so the percentages are computed here. The chart
-        // is created once and switched via chart.update() (per the Chart.js docs),
-        // which animates the transition. absoluteStacked controls whether the
-        // absolute view stacks and fills (composition) or draws independent lines
-        // (lines of code).
-        // A two-mode switch above a chart: the card names both modes and says what the second
-        // one changes, and everything else lives here - the markup, the one listener, which
-        // button is lit, and the redraw. A card gains the control by calling this rather than
-        // by copying it, which is why two cards had it and a third that wanted it did not.
-        // `apply` is given true when the second mode is chosen, so each call site names it.
-        function modeSwitch(section, chart, { modes: [first, second], apply }) {
-            const controls = document.createElement('div');
-            controls.className = 'chart-controls';
-            controls.innerHTML = `<div class="toggle">
-                        <button class="active" data-mode="first">${first}</button>
-                        <button data-mode="second">${second}</button>
-                    </div>`;
-            section.querySelector('.chart-container').before(controls);
-            controls.addEventListener('click', event => {
-                const button = event.target.closest('[data-mode]');
-                if (!button) return;
-                controls.querySelectorAll('[data-mode]').forEach(other => other.classList.toggle('active', other === button));
-                apply(button.dataset.mode === 'second');
-                chart.update();
-            });
-        }
-
-        function createStackedChart(container, { title, subtitle, labels, datasets, absoluteStacked, pointRadius = 3, lineWidth = 2, releaseMarkers = true, formatLabel = label => label }) {
+        function createCard(container, { title, subtitle, details = '', chart = '<div class="chart-container"><canvas></canvas></div>' }) {
             const section = document.createElement('div');
             section.className = 'card';
             section.innerHTML = `<h2>${title}</h2>
                 <p class="section-subtitle">${subtitle}</p>
-                <div class="chart-container"><canvas></canvas></div>`;
+                ${details}
+                ${chart}`;
             container.appendChild(section);
+            return section;
+        }
 
-            const shares = chartRules.columnShares(datasets.map(dataset => dataset.data));
-            const tooltipLabel = (tooltipContext, relative) => `${tooltipContext.dataset.label}: ${relative ? tooltipContext.parsed.y.toFixed(1) + '%' : tooltipContext.parsed.y.toLocaleString()}`;
+        // What bar and trend charts share. Everything about the look follows from the number
+        // of series and whether they are stacked.
+        function baseChartOptions({ legend, stacked, x, y, yTitle, tooltip }) {
+            return {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { intersect: false, mode: 'index' },
+                plugins: {
+                    // Stacked charts list the top layer first, the order the eye reads them, in
+                    // the legend and the tooltip alike.
+                    legend: { display: legend, position: 'top', reverse: stacked,
+                              labels: { ...(stacked ? SQUARE_LEGEND_LABELS : { usePointStyle: true }), padding: 15 },
+                              ...(stacked ? HIGHLIGHT_LAYER_ON_LEGEND_HOVER : {}) },
+                    tooltip: { backgroundColor: 'rgba(0, 0, 0, 0.8)', padding: 12,
+                               ...(stacked ? {
+                                   itemSort: (first, second) => second.datasetIndex - first.datasetIndex,
+                                   // Layers holding nothing are left out, unless none holds anything.
+                                   filter: (item, index, items) => item.parsed.y !== 0 || items.every(({ parsed }) => parsed.y === 0),
+                               } : {}),
+                               ...tooltip },
+                },
+                scales: {
+                    x: { stacked, grid: { display: false }, ...x },
+                    y: { stacked, min: 0, grid: { color: '#e2e8f0' }, title: { display: true, text: yTitle }, ...y },
+                },
+            };
+        }
+
+        const sum = values => values.reduce((total, value) => total + value, 0);
+        const formatMonth = date => new Date(`${date}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+        // Every bar chart. A chart says what its bars hold, never how they look, so no two can
+        // drift apart: one bar per row, one segment per series from the bottom up, drawn as
+        // counts or as shares of the bar. A row covers the month in its `date`, or the twelve
+        // months through `through`. A series has a `value` and optionally a `detail` for its
+        // tooltip and `hatched`, each a function of the row.
+        function createBarChart(container, { title, subtitle, yTitle, rows, series, shares = false, referenceLine }) {
+            if (rows.length < 2) return;
+            // Twelve months that are not a calendar year overlap the bar before and move every
+            // month, so that bar is light inside a dashed outline. Lighter alone was too easy to
+            // miss, and in business charts it means the previous year. It is named by the month
+            // it ends in: blind readers of "Last 12 months" had to guess.
+            const isRolling = row => Boolean(row.through) && !chartRules.calendarYear(row.through);
+            // The bar carrying its values, so its takeaway can be read without matching segments
+            // against gridlines: the newest that is final.
+            const numbered = rows.findLast(row => !isRolling(row));
+            const nameOf = row => row.date ? formatMonth(row.date) : chartRules.calendarYear(row.through) || ['12 months', `to ${formatMonth(row.through)}`];
+
+            const stacked = series.length > 1;
+            const counts = series.map(entry => rows.map(entry.value));
+            const format = (value, digits) => shares ? `${value.toFixed(digits)}%` : value.toLocaleString();
+
+            const options = baseChartOptions({
+                legend: stacked, stacked, yTitle,
+                y: { max: shares ? 100 : undefined, ticks: { callback: value => format(value, 0) } },
+                x: {
+                    // Labels that do not all fit are dropped counting from the newest bar, so it keeps
+                    // its name. Chart.js counts from the oldest and left the tallest bar unnamed.
+                    ticks: {
+                        maxRotation: 0, autoSkip: false,
+                        callback(value, index) { return (rows.length - 1 - index) % Math.ceil(rows.length * 60 / this.chart.width) ? '' : nameOf(rows[index]); },
+                    },
+                },
+                tooltip: {
+                    callbacks: {
+                        title: ([item]) => [nameOf(rows[item.dataIndex])].flat().join(' '),
+                        label: ({ dataset, datasetIndex, dataIndex, parsed }) => {
+                            const detail = series[datasetIndex].detail?.(rows[dataIndex]);
+                            return `${dataset.label}${detail ? ` (${detail})` : ''}: ${format(parsed.y, 1)}`;
+                        },
+                        footer: items => stacked && !shares ? `Total: ${format(sum(items.map(item => item.parsed.y)))}` : '',
+                    },
+                },
+            });
+
+            const drawOnBars = {
+                id: 'drawOnBars',
+                afterDatasetsDraw: chart => {
+                    const { ctx: context, chartArea, scales } = chart;
+                    const segments = chart.getSortedVisibleDatasetMetas().flatMap(({ index, data }) => data.map((bar, position) => {
+                        const { x, y, base, width } = bar.getProps(['x', 'y', 'base', 'width'], true);
+                        const { data: values, backgroundColor } = chart.data.datasets[index];
+                        return { row: rows[position], value: values[position], color: backgroundColor, hatched: series[index].hatched?.(rows[position]),
+                                 x, left: x - width / 2, top: y, width, height: base - y };
+                    })).filter(({ height }) => height >= 1);
+                    const rolling = segments.filter(({ row }) => isRolling(row));
+                    context.save();
+
+                    for (const { row, hatched, left, top, width, height } of segments) {
+                        if (!hatched && !isRolling(row)) continue;
+                        context.save();
+                        context.beginPath();
+                        context.rect(left, top, width, height);
+                        context.clip();
+                        context.fillStyle = `rgba(255, 255, 255, ${isRolling(row) ? 0.45 : 0.3})`;
+                        context.fillRect(left, top, width, height);
+                        context.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+                        context.lineWidth = 2;
+                        context.beginPath();
+                        for (let offset = -height; hatched && offset < width; offset += 7) {
+                            context.moveTo(left + offset, top + height);
+                            context.lineTo(left + offset + height, top);
+                        }
+                        context.stroke();
+                        context.restore();
+                    }
+
+                    context.font = '600 10px -apple-system, sans-serif';
+                    context.textAlign = 'center';
+                    context.textBaseline = 'middle';
+                    for (const { row, value, color, hatched, x, top, width, height } of segments) {
+                        const text = format(value, 0);
+                        if (row !== numbered || height < 14 || context.measureText(text).width > width) continue;
+                        if (hatched) {
+                            // White stripes swallow white text, so dark text with a white halo.
+                            context.strokeStyle = '#ffffff';
+                            context.lineWidth = 3;
+                            context.strokeText(text, x, top + height / 2);
+                        }
+                        context.fillStyle = hatched ? DARK_INK : inkOn(color);
+                        context.fillText(text, x, top + height / 2);
+                    }
+
+                    if (rolling.length) {
+                        const [{ left, width }] = rolling;
+                        const top = Math.min(...rolling.map(segment => segment.top));
+                        // The release markers' line.
+                        context.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+                        context.lineWidth = 1;
+                        context.setLineDash([4, 4]);
+                        context.strokeRect(left, top, width, chartArea.bottom - top);
+                    }
+
+                    if (referenceLine !== undefined) {
+                        // Over the bars, because a gridline would sit behind them.
+                        const y = scales.y.getPixelForValue(referenceLine);
+                        context.strokeStyle = DARK_INK;
+                        context.lineWidth = 1.5;
+                        context.setLineDash([6, 4]);
+                        context.beginPath();
+                        context.moveTo(chartArea.left, y);
+                        context.lineTo(chartArea.right, y);
+                        context.stroke();
+                    }
+                    context.restore();
+                },
+            };
+
+            new Chart(createCard(container, { title, subtitle }).querySelector('canvas').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: rows.map(nameOf),
+                    datasets: (shares ? chartRules.columnShares(counts) : counts).map((data, index) => ({
+                        label: series[index].label, data, backgroundColor: series[index].color,
+                        // Wide bars, with a thin white seam between segments.
+                        borderColor: '#ffffff', borderWidth: { top: 1 }, barPercentage: 1, categoryPercentage: 0.82,
+                    })),
+                },
+                options,
+                plugins: [drawOnBars],
+            });
+        }
+
+        // Every chart of Core over time except the pinned performance metrics. As with the bars, a
+        // chart says what it holds and the look follows: layers with a white seam where the
+        // series are stacked, lines with a dot per measurement where they are not. Rows are
+        // dated ('YYYY-MM') and oldest first. `label` names a row on the time axis and `nameOf`
+        // in the tooltip. `secondView` adds a switch to the same series converted another way.
+        function createTrendChart(container, { title, subtitle, details, yTitle, rows, series, stacked = false, yMin = 0, threshold,
+                                               secondView, events, label = row => row.date, nameOf = row => formatMonth(row.date) }) {
+            if (rows.length < 2) return;
+            const section = createCard(container, { title, subtitle, details });
+            const values = series.map(entry => rows.map(entry.value));
+
+            // Green under a published threshold and amber above it, behind the data. No
+            // invented higher tier.
+            const thresholdBands = {
+                id: 'thresholdBands',
+                beforeDraw: ({ ctx: context, chartArea: { left, right, top, bottom } = {}, scales }) => {
+                    if (!threshold) return;
+                    const y = scales.y.getPixelForValue(threshold);
+                    context.fillStyle = 'rgba(34, 160, 90, 0.08)';
+                    context.fillRect(left, y, right - left, bottom - y);
+                    context.fillStyle = 'rgba(230, 150, 30, 0.10)';
+                    context.fillRect(left, top, right - left, y - top);
+                },
+            };
 
             const chart = new Chart(section.querySelector('canvas').getContext('2d'), {
                 type: 'line',
                 data: {
-                    labels,
-                    datasets: datasets.map(dataset => ({
-                        label: dataset.label,
-                        data: dataset.data.slice(),
-                        borderColor: dataset.borderColor,
-                        backgroundColor: dataset.backgroundColor,
-                        borderDash: dataset.borderDash,
-                        borderWidth: lineWidth,
-                        fill: absoluteStacked,
-                        cubicInterpolationMode: 'monotone',
-                        pointRadius
-                    }))
+                    labels: rows.map(label),
+                    datasets: series.map(entry => ({
+                        label: entry.label, backgroundColor: entry.color, cubicInterpolationMode: 'monotone',
+                        ...(stacked
+                            ? { borderColor: 'rgba(255, 255, 255, 0.6)', borderWidth: 1, pointRadius: 0 }
+                            : { borderColor: entry.color, borderWidth: 2, pointRadius: 3, borderDash: entry.dashed ? [5, 5] : [] }),
+                    })),
                 },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    layout: { padding: { top: 8 } },
-                    interaction: { intersect: false, mode: 'index' },
-                    plugins: {
-                        // Reversed legend on stacked charts, so the legend lists bands
-                        // top-to-bottom in the same order the eye reads them.
-                        legend: { display: true, position: 'top', reverse: absoluteStacked,
-                                  labels: absoluteStacked ? { ...SQUARE_LEGEND_LABELS, padding: 15 } : { usePointStyle: true, padding: 15 },
-                                  ...(absoluteStacked ? HIGHLIGHT_LAYER_ON_LEGEND_HOVER : {}) },
-                        releaseMarkers: releaseMarkers === true ? {} : releaseMarkers,
-                        tooltip: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                            padding: 12,
-                            filter: tooltipItem => tooltipItem.parsed.y !== 0,
-                            // On stacked charts, list items top band first, matching the
-                            // reversed legend and the order the eye reads the stack.
-                            ...(absoluteStacked ? { itemSort: (first, second) => second.datasetIndex - first.datasetIndex } : {}),
-                            callbacks: { title: items => formatLabel(items[0].label), label: tooltipContext => tooltipLabel(tooltipContext, false) }
-                        }
+                plugins: [thresholdBands],
+            });
+
+            const show = view => {
+                const layered = stacked || view.layered;
+                (view.convert?.(values) ?? values).forEach((data, index) => Object.assign(chart.data.datasets[index], { data, fill: layered }));
+                const options = baseChartOptions({
+                    legend: series.length > 1, stacked: layered, x: yearAxis(), yTitle: view.yTitle,
+                    // Room above the threshold, so its amber side shows however low the lines are.
+                    y: { min: yMin, suggestedMax: threshold && threshold * 1.75, ...view.y },
+                    tooltip: {
+                        callbacks: {
+                            title: ([item]) => nameOf(rows[item.dataIndex]),
+                            label: ({ dataset, parsed }) => `${dataset.label}: ${view.format(parsed.y)}`,
+                        },
                     },
-                    scales: {
-                        x: { ...yearAxis(), grid: { display: false } },
-                        y: { min: 0, stacked: absoluteStacked, grid: { color: '#e2e8f0' } }
-                    }
-                }
-            });
+                });
+                options.plugins.releaseMarkers = { pointDates: rows.map(row => row.date), events };
+                chart.options = options;
+                chart.update();
+            };
+            const firstView = { name: 'Absolute', yTitle, format: value => value.toLocaleString() };
+            show(firstView);
+            if (!secondView) return;
 
-            modeSwitch(section, chart, {
-                modes: ['Absolute', 'Relative'],
-                apply: relative => {
-                    chart.data.datasets.forEach((chartDataset, index) => {
-                        chartDataset.data = (relative ? shares[index] : datasets[index].data).slice();
-                        chartDataset.fill = relative || absoluteStacked;
-                    });
-                    chart.options.scales.y.stacked = relative || absoluteStacked;
-                    chart.options.scales.y.max = relative ? 100 : undefined;
-                    chart.options.scales.y.ticks = relative ? { callback: value => value + '%' } : {};
-                    chart.options.plugins.tooltip.callbacks.label = tooltipContext => tooltipLabel(tooltipContext, relative);
-                },
-            });
+            const controls = document.createElement('div');
+            controls.className = 'chart-controls';
+            controls.innerHTML = `<div class="toggle"><button class="active">${firstView.name}</button><button>${secondView.name}</button></div>`;
+            section.querySelector('.chart-container').before(controls);
+            const buttons = [...controls.querySelectorAll('button')];
+            buttons.forEach((button, index) => button.addEventListener('click', () => {
+                buttons.forEach(other => other.classList.toggle('active', other === button));
+                show([firstView, secondView][index]);
+            }));
         }
 
-        function createLocChart(container, data, title, subtitle) {
-            const sortedData = [...data].sort((a, b) => a.date.localeCompare(b.date));
-            createStackedChart(container, {
-                title,
-                subtitle,
-                labels: sortedData.map(d => d.date),
-                datasets: [
-                    { label: 'Production code', data: sortedData.map(d => d.production?.lines || 0), borderColor: colors.production, backgroundColor: colors.production },
-                    { label: 'Tests', data: sortedData.map(d => d.test?.lines || 0), borderColor: colors.test, backgroundColor: colors.test, borderDash: [5, 5] }
+        // Each series as its share of all of them. Chart.js has no 100%-stacked mode.
+        const RELATIVE = { name: 'Relative', yTitle: 'Share', layered: true, convert: chartRules.columnShares,
+                           format: value => `${value.toFixed(1)}%`, y: { max: 100, ticks: { callback: value => `${value}%` } } };
+
+        function createLocChart(container, snapshots) {
+            createTrendChart(container, {
+                title: 'Lines of code',
+                subtitle: 'Production and test source lines in Drupal Core over time. Measures non-blank, non-comment lines (SLOC). PHP code only; excludes vendor dependencies.',
+                yTitle: 'Lines',
+                rows: snapshots,
+                series: [
+                    { label: 'Production code', color: colors.production, value: snapshot => snapshot.production.lines },
+                    { label: 'Tests', color: colors.test, dashed: true, value: snapshot => snapshot.test.lines },
                 ],
-                absoluteStacked: false
+                secondView: RELATIVE,
             });
         }
 
-        function createLanguageMixChart(container, data) {
-            const mixData = data.filter(d => d.production?.objectOrientedLines !== undefined);
-            if (mixData.length < 2) return;
-            const sortedData = [...mixData].sort((a, b) => a.date.localeCompare(b.date));
-            createStackedChart(container, {
+        function createLanguageMixChart(container, snapshots) {
+            createTrendChart(container, {
                 title: 'Code composition',
                 subtitle: "Production source lines split into object-oriented PHP (classes, interfaces, traits), procedural PHP (functions and hooks written outside of classes), and JavaScript. Production code only; excludes tests, vendor dependencies, generated data tables and PHP templates.",
-                labels: sortedData.map(d => d.date),
-                datasets: [
-                    { label: 'Object-oriented PHP', data: sortedData.map(d => d.production?.objectOrientedLines || 0), borderColor: CATEGORICAL[0], backgroundColor: CATEGORICAL[0] },
+                yTitle: 'Lines',
+                rows: snapshots,
+                stacked: true,
+                series: [
+                    { label: 'Object-oriented PHP', color: CATEGORICAL[0], value: snapshot => snapshot.production.objectOrientedLines },
                     // Procedural PHP is what is left over, so it is derived here rather than stored.
-                    { label: 'Procedural PHP', data: sortedData.map(d => (d.production?.lines || 0) - (d.production?.objectOrientedLines || 0)), borderColor: CATEGORICAL[1], backgroundColor: CATEGORICAL[1] },
-                    { label: 'JavaScript', data: sortedData.map(d => d.js?.lines || 0), borderColor: CATEGORICAL[2], backgroundColor: CATEGORICAL[2] }
+                    { label: 'Procedural PHP', color: CATEGORICAL[1], value: snapshot => snapshot.production.lines - snapshot.production.objectOrientedLines },
+                    { label: 'JavaScript', color: CATEGORICAL[2], value: snapshot => snapshot.js.lines },
                 ],
-                absoluteStacked: true
+                secondView: RELATIVE,
             });
         }
 
-        function createLcom4Chart(container, data) {
-            const lcomData = chartRules.objectOrientedSnapshots([...data].sort((a, b) => a.date.localeCompare(b.date)))
-                .filter(snapshot => typeof snapshot.production?.lcom4 === 'number');
-            if (lcomData.length < 2) return;
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Unrelated jobs per class (LCOM4)</h2>
-                <p class="section-subtitle"><a href="https://en.wikipedia.org/wiki/Cohesion_(computer_science)">LCOM4</a> measures the cohesion of a class. A class scores 1 when its methods all connect, through shared properties or calls between them, so it does one job. A score of 2 or more means the methods fall into unrelated groups, and the class could be split up. Lower is better.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const context = section.querySelector('canvas').getContext('2d');
-            new Chart(context, {
-                type: 'line',
-                data: {
-                    labels: lcomData.map(d => d.date),
-                    datasets: [
-                        { label: 'Average LCOM4', data: lcomData.map(d => d.production.lcom4), borderColor: colors.production, backgroundColor: colors.production, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: 4 }
-                    ]
-                },
-                options: baseChartOptions({ legend: false, yMin: 1, yTitle: 'LCOM4' })
+        function createLcom4Chart(container, snapshots) {
+            createTrendChart(container, {
+                title: 'Unrelated jobs per class (LCOM4)',
+                subtitle: '<a href="https://en.wikipedia.org/wiki/Cohesion_(computer_science)">LCOM4</a> measures the cohesion of a class. A class scores 1 when its methods all connect, through shared properties or calls between them, so it does one job. A score of 2 or more means the methods fall into unrelated groups, and the class could be split up. Lower is better.',
+                yTitle: 'LCOM4',
+                // The lowest score a class can have.
+                yMin: 1,
+                rows: chartRules.objectOrientedSnapshots(snapshots),
+                series: [{ label: 'Average LCOM4', color: colors.production, value: snapshot => snapshot.production.lcom4 }],
             });
         }
 
-        function createComplexityChart(container, data) {
-            const complexityData = data.filter(d => d.production?.cognitive?.average !== undefined);
-            if (complexityData.length < 2) return;
+        function createComplexityChart(container, snapshots) {
+            if (snapshots.length < 2) return;
 
             // A reader asked whether a decade of flat line meant "solved" or
             // "progress stalled", and defaulted to the pessimistic reading. For a
             // threshold metric, holding below the gate while the codebase grows is
             // the success state, and it costs one generated sentence to say so.
-            const complexitySorted = [...complexityData].sort((a, b) => a.date.localeCompare(b.date));
-            const newestComplexity = complexitySorted[complexitySorted.length - 1];
-            const oldestComplexity = complexitySorted[0];
-            const holding = [newestComplexity.production.cognitive.average, newestComplexity.production.cognitive.percentile95]
-                .every(value => value < 15);
+            const THRESHOLD = 15;
+            const newest = snapshots.at(-1);
             // "Holding since" starts after the last snapshot at or above the
             // threshold. Starting from the first snapshot below it picked 2001,
             // when core was a few thousand lines, and turned a mid-2013 recovery
-            // into an 86x growth claim.
-            const lastAboveIndex = complexitySorted.findLastIndex(entry => entry.production.cognitive.percentile95 >= 15);
-            const holdingSince = complexitySorted[lastAboveIndex + 1] || oldestComplexity;
-            const lastAbove = lastAboveIndex >= 0 ? complexitySorted[lastAboveIndex] : null;
-            // Growth is computed from the same snapshots, so the sentence moves with the series.
-            const growth = (holdingSince.production?.lines && newestComplexity.production?.lines)
-                ? newestComplexity.production.lines / holdingSince.production.lines : null;
-            const grewBy = growth >= 3 ? ' while the codebase grew several times over' : growth >= 2 ? ' while the codebase more than doubled' : '';
-            const heldYears = (Date.parse(`${newestComplexity.date}-01`) - Date.parse(`${holdingSince.date}-01`)) / (365.25 * 86400000);
-            // A blind reader took "both lines below the threshold" to mean no
-            // function is flagged. The percentile hides the tail, so name the
-            // hardest function's score from the stored hotspots.
-            const hardestFunction = newestComplexity.hotspots?.functions?.[0];
-            const tailNote = hardestFunction?.cognitive > 15
-                ? ' Some functions still score far above it (see Complexity hotspots).'
-                : '';
-            const complexityNote = holding
-                ? ` Both lines have stayed below that threshold${lastAbove && heldYears >= 2 ? ' for years' : ''}${grewBy}.${tailNote}`
-                : ' The hardest 5% currently sits above that threshold.';
+            // into an 86x growth claim. A range can also end above it.
+            const lastAbove = snapshots.findLastIndex(snapshot => snapshot.production.cognitive.percentile95 >= THRESHOLD);
+            const holdingSince = snapshots[lastAbove + 1];
+            let complexityNote = ' The hardest 5% currently sits above that threshold.';
+            if (holdingSince) {
+                // Growth is computed from the same snapshots, so the sentence moves with the series.
+                const growth = newest.production.lines / holdingSince.production.lines;
+                const grewBy = growth >= 3 ? ' while the codebase grew several times over' : growth >= 2 ? ' while the codebase more than doubled' : '';
+                const heldYears = (Date.parse(`${newest.date}-01`) - Date.parse(`${holdingSince.date}-01`)) / (365.25 * 86400000);
+                // A blind reader took "both lines below the threshold" to mean no
+                // function is flagged. The percentile hides the tail, so name the
+                // hardest function's score from the stored hotspots.
+                const tailNote = newest.hotspots.functions[0]?.cognitive > THRESHOLD
+                    ? ' Some functions still score far above it (see Complexity hotspots).' : '';
+                complexityNote = ` Both lines have stayed below that threshold${lastAbove >= 0 && heldYears >= 2 ? ' for years' : ''}${grewBy}.${tailNote}`;
+            }
 
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Function complexity</h2>
-                <p class="section-subtitle"><a href="https://www.sonarsource.com/resources/cognitive-complexity/">Cognitive complexity</a> measures how hard code is to read, and weighs nested logic most. The average shows the typical function, and the 95th percentile the score 95% of functions stay at or below. Green is under SonarSource's default threshold of 15 per method, above which a function is flagged as hard to follow.${complexityNote} PHP production code only; excludes tests and vendor dependencies.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const context = section.querySelector('canvas').getContext('2d');
-            const labels = complexitySorted.map(d => d.date);
-
-            new Chart(context, {
-                type: 'line',
-                data: {
-                    labels,
-                    datasets: [
-                        { label: 'Average', data: complexitySorted.map(d => d.production?.cognitive?.average || 0), borderColor: colors.production, backgroundColor: colors.production, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: 4, pointStyle: 'circle' },
-                        { label: '95th percentile', data: complexitySorted.map(d => d.production?.cognitive?.percentile95 || 0), borderColor: colors.percentile, backgroundColor: colors.percentile, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: 4, pointStyle: 'rect', borderDash: [5, 5] }
-                    ]
-                },
-                options: baseChartOptions({ yMin: 0, ySuggestedMax: 26, yTitle: 'Cognitive', thresholdMetric: 'cognitive' })
+            createTrendChart(container, {
+                title: 'Function complexity',
+                subtitle: `<a href="https://www.sonarsource.com/resources/cognitive-complexity/">Cognitive complexity</a> measures how hard code is to read, and weighs nested logic most. The average shows the typical function, and the 95th percentile the score 95% of functions stay at or below. Green is under SonarSource's default threshold of ${THRESHOLD} per method, above which a function is flagged as hard to follow.${complexityNote} PHP production code only; excludes tests and vendor dependencies.`,
+                yTitle: 'Cognitive complexity',
+                rows: snapshots,
+                threshold: THRESHOLD,
+                series: [
+                    { label: 'Average', color: colors.production, value: snapshot => snapshot.production.cognitive.average },
+                    { label: '95th percentile', color: colors.percentile, dashed: true, value: snapshot => snapshot.production.cognitive.percentile95 },
+                ],
             });
         }
 
@@ -791,12 +774,9 @@
         }
 
         function createSourceCodeAgeChart(container, age) {
-            if (!age || age.length < 2) return;
-            // Annual series, oldest first, labeled by year. Each point is a snapshot, July
-            // for past years and the latest commit for the current one, and release markers
-            // are placed against those dates rather than a guessed point in the year.
-            const snapshots = [...age].sort((first, second) => first.year - second.year);
-
+            // Annual series, labeled by year. Each point is a snapshot, July for past years and
+            // the latest commit for the current one.
+            //
             // Storage is per last-touched YEAR; the chart buckets years into Drupal release
             // generations here, so this is pure presentation and never needs a regen.
             // Each line is labeled by the version it was developed FOR (the next major
@@ -817,63 +797,34 @@
                 year >= 2024 ? 2024 : year >= 2022 ? 2022 : year >= 2020 ? 2020
                 : year >= 2011 ? 2011 : year >= 2008 ? 2008
                 : year >= 2007 ? 2007 : year >= 2002 ? 2002 : 0;
-            const bucketed = snapshots.map(entry => {
-                const bands = {};
-                for (const [year, sloc] of Object.entries(entry.lastTouched)) {
-                    const key = eraKey(Number(year));
-                    bands[key] = (bands[key] || 0) + sloc;
-                }
-                return bands;
-            });
+            // The one shared age ramp (see AGE_RAMP), oldest light to newest dark.
+            const linesOf = (entry, era) => sum(Object.entries(entry.lastTouched).filter(([year]) => eraKey(Number(year)) === era.key).map(([, lines]) => lines));
+            const series = eras
+                .map((era, index) => ({ label: era.label, color: rampColor(index, eras.length), value: entry => linesOf(entry, era) }))
+                .filter(entry => age.some(entry.value));
 
-            const datasets = eras.map((era, index) => {
-                // The one shared age ramp (see AGE_RAMP), oldest light to newest dark,
-                // with a thin surface-colored separator between bands.
-                return {
-                    label: era.label,
-                    data: bucketed.map(entry => entry[era.key] || 0),
-                    borderColor: 'rgba(255, 255, 255, 0.6)',
-                    backgroundColor: rampColor(index, eras.length)
-                };
-            }).filter(dataset => dataset.data.some(value => value > 0));
-
-            createStackedChart(container, {
+            createTrendChart(container, {
                 title: 'Source code age',
                 subtitle: 'Every line of production code today, grouped by the Drupal release in which it was last changed, oldest at the bottom. It shows the last edit, not who wrote it: fix a typo in a Drupal 7 line and it counts as new.',
-                labels: snapshots.map(entry => entry.year.toString()),
-                datasets,
-                absoluteStacked: true,
-                pointRadius: 0,
-                lineWidth: 1,
-                releaseMarkers: { pointDates: snapshots.map(entry => entry.date) }
+                yTitle: 'Lines',
+                rows: age,
+                label: entry => String(entry.year),
+                stacked: true,
+                series,
+                secondView: RELATIVE,
             });
         }
 
-        function createDependenciesChart(container, data) {
-            const dependencyData = data.filter(d => d.dependencies);
-            if (dependencyData.length < 2) return;
-            const sortedData = [...dependencyData].sort((a, b) => a.date.localeCompare(b.date));
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Third-party dependencies</h2>
-                <p class="section-subtitle">Third-party Composer packages Drupal Core requires, direct and transitive, counted from the committed <code>composer.lock</code>.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'line',
-                data: {
-                    labels: sortedData.map(d => d.date),
-                    datasets: [
-                        { label: 'Production packages', data: sortedData.map(d => d.dependencies.production), borderColor: colors.production, backgroundColor: colors.production, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: 3 },
-                        { label: 'Development packages', data: sortedData.map(d => d.dependencies.development), borderColor: colors.test, backgroundColor: colors.test, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: 3, borderDash: [5, 5] }
-                    ]
-                },
-                options: baseChartOptions({
-                    yBeginAtZero: true,
-                    yTitle: 'Packages'
-                })
+        function createDependenciesChart(container, snapshots) {
+            createTrendChart(container, {
+                title: 'Third-party dependencies',
+                subtitle: 'Third-party Composer packages Drupal Core requires, direct and transitive, counted from the committed <code>composer.lock</code>.',
+                yTitle: 'Packages',
+                rows: snapshots.filter(snapshot => snapshot.dependencies),
+                series: [
+                    { label: 'Production packages', color: colors.production, value: snapshot => snapshot.dependencies.production },
+                    { label: 'Development packages', color: colors.test, dashed: true, value: snapshot => snapshot.dependencies.development },
+                ],
             });
         }
 
@@ -899,11 +850,10 @@
             const VAGUE = 'rgba(6, 120, 190, 0.20)';
             const swatch = style => `<span style="display: inline-block; width: 11px; height: 11px; ${style}; border-radius: 2px; vertical-align: -1px; margin-right: 5px"></span>`;
 
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Typed parameters and return values</h2>
-                <p class="section-subtitle">A specific type says exactly what a method takes or returns, like a <code>User</code> or an <code>int</code>. A vague type says less: <code>array</code> doesn't tell you what the array holds.</p>
-                <div style="display: flex; flex-wrap: wrap; gap: 1.25rem; font-size: 0.8rem; color: #64748b; margin-top: 0.6rem">
+            const section = createCard(container, {
+                title: 'Typed parameters and return values',
+                subtitle: `A specific type says exactly what a method takes or returns, like a <code>User</code> or an <code>int</code>. A vague type says less: <code>array</code> doesn't tell you what the array holds.`,
+                chart: `<div style="display: flex; flex-wrap: wrap; gap: 1.25rem; font-size: 0.8rem; color: #64748b; margin-top: 0.6rem">
                     <span>${swatch('border: 1px solid #cbd5e1; box-sizing: border-box')}No type</span>
                     <span>${swatch(`background: ${VAGUE}`)}Vague (array, mixed)</span>
                     <span>${swatch(`background: ${SPECIFIC}`)}Specific (User, int)</span>
@@ -911,10 +861,9 @@
                 <div style="margin-top: 0.75rem; font-weight: 600; font-size: 0.85rem; color: #334155">Parameters</div>
                 <div class="chart-container" style="height: 200px"><canvas></canvas></div>
                 <div style="margin-top: 0.75rem; font-weight: 600; font-size: 0.85rem; color: #334155">Return values</div>
-                <div class="chart-container" style="height: 220px"><canvas></canvas></div>`;
-            container.appendChild(section);
+                <div class="chart-container" style="height: 220px"><canvas></canvas></div>`,
+            });
 
-            const formatMonth = label => new Date(label + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
             const canvases = section.querySelectorAll('canvas');
             const buildPanel = (canvas, dimension, showYears) => {
                 const share = key => sortedData.map(snapshot => percent(snapshot.production.typeCoverage[dimension + key], snapshot.production.typeCoverage[dimension + 'Total']));
@@ -1122,12 +1071,8 @@
             const describeCommit = ({ issue, commit }) =>
                 (issue ? `issue ${issueLink(issue)}, commit ${commitLink(commit)}` : `commit ${commitLink(commit)}`);
 
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>${title}</h2>
-                <p class="section-subtitle">${subtitle}</p>
-                <div class="chart-container"><canvas></canvas><div class="step-popover" role="dialog" aria-label="Commits behind this step" hidden></div></div>`;
-            container.appendChild(section);
+            const section = createCard(container, { title, subtitle,
+                chart: '<div class="chart-container"><canvas></canvas><div class="step-popover" role="dialog" aria-label="Commits behind this step" hidden></div></div>' });
 
             const canvas = section.querySelector('canvas');
             const documentListeners = new AbortController();
@@ -1374,250 +1319,123 @@
         }
 
         function createInitiativeCommitsChart(container, initiatives) {
-            // Per whole quarter, in the same stacked form as Code composition. Monthly
-            // counts swung too much to read, and a yearly version had to explain two
-            // kinds of incompleteness at once - a running year that has not finished,
-            // and initiatives that did not exist for all of their first year - which
+            // Per whole quarter. Monthly counts swung too much to read, and a yearly version
+            // had to explain two kinds of incompleteness at once - a running year that has not
+            // finished, and initiatives that did not exist for all of their first year - which
             // blind readers could not keep apart. A quarter keeps both small: the
             // running quarter is left out, and an initiative's first quarter is at most
             // two months short.
-            const rows = chartRules.quarterlyCommits(initiatives || []);
-            if (rows.length < 4) return;
-            const formatQuarter = date => `Q${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1} ${date.slice(0, 4)}`;
+            const monthOf = (quarter, offset) => `${quarter.date.slice(0, 5)}${String(Number(quarter.date.slice(5, 7)) + offset).padStart(2, '0')}`;
+            // Dated by its middle month. At its first month, a May event drew past the second
+            // quarter's point, and the AI band's first quarter, all of it June, looked older
+            // than the announcement.
+            const rows = chartRules.quarterlyCommits(initiatives).map(quarter => ({ ...quarter, date: monthOf(quarter, 1) }));
             // Null, not zero, before a repository's first commit. Both blind readers
             // said the chart could not tell "no activity" from "did not exist yet",
             // and a flat zero claims the project was there and idle.
             const sinceItExisted = key => {
-                const values = rows.map(row => row[key] || 0);
-                const born = values.findIndex(value => value > 0);
-                return values.map((value, index) => (born >= 0 && index < born ? null : value));
+                const born = rows.find(row => row[key] > 0)?.date;
+                return row => row.date >= born ? row[key] : null;
             };
 
-            createStackedChart(container, {
+            createTrendChart(container, {
                 title: 'Commits per quarter by repository',
                 subtitle: "Commits per quarter in Drupal Core and in the strategic initiatives. Core, Canvas and Drupal CMS are each one Git repository. The AI initiative is spread across many, so its band counts all of its modules, themes and recipes with ten commits or more. Drupal CMS and Canvas began as prototypes a few weeks before Starshot was announced, so their bands start before its line.",
-                labels: rows.map(row => row.date),
-                datasets: [
-                    { label: 'Drupal Core', data: sinceItExisted('core'), borderColor: CATEGORICAL[0], backgroundColor: CATEGORICAL[0] },
-                    { label: 'Canvas', data: sinceItExisted('canvas'), borderColor: CATEGORICAL[1], backgroundColor: CATEGORICAL[1] },
-                    { label: 'AI initiative', data: sinceItExisted('ai'), borderColor: CATEGORICAL[2], backgroundColor: CATEGORICAL[2] },
-                    { label: 'Drupal CMS', data: sinceItExisted('drupalCms'), borderColor: '#c2734a', backgroundColor: '#c2734a' },
+                yTitle: 'Commits',
+                rows,
+                label: row => monthOf(row, -1),
+                nameOf: row => `Q${Math.ceil(Number(row.date.slice(5, 7)) / 3)} ${row.date.slice(0, 4)}`,
+                stacked: true,
+                series: [
+                    { label: 'Drupal Core', color: CATEGORICAL[0], value: sinceItExisted('core') },
+                    { label: 'Canvas', color: CATEGORICAL[1], value: sinceItExisted('canvas') },
+                    { label: 'AI initiative', color: CATEGORICAL[2], value: sinceItExisted('ai') },
+                    { label: 'Drupal CMS', color: '#c2734a', value: sinceItExisted('drupalCms') },
                 ],
-                absoluteStacked: true,
-                pointRadius: 2,
-                formatLabel: formatQuarter,
-                // A quarter's point stands for its middle month when placing markers. At its
-                // first month, a May event drew past the second quarter's point, and the AI
-                // band's first quarter, all of it June, looked older than the announcement.
+                secondView: RELATIVE,
                 // Drupal Starshot, which became Drupal CMS, was announced in the DrupalCon
                 // Portland keynote on 7 May 2024.
-                releaseMarkers: {
-                    pointDates: rows.map(row => `${row.date.slice(0, 5)}${String(Number(row.date.slice(5, 7)) + 1).padStart(2, '0')}`),
-                    events: [{ date: '2024-05', text: 'Starshot announced' }],
-                },
+                events: [{ date: '2024-05', text: 'Starshot announced' }],
             });
         }
 
-        function createSecurityAdvisoriesChart(container, advisories, generatedAt) {
-            if (!advisories || advisories.length < 2) return;
-            // The pipeline stores the running year so far, hatched here because it is still
-            // counting; a count can only grow, so the bar can only understate its year.
-            const sorted = [...advisories].sort((first, second) => first.year - second.year);
-            const runningYear = Number((generatedAt || '').slice(0, 4));
-            const throughDay = generatedAt
-                ? new Date(generatedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
-                : '';
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Security advisories per year</h2>
-                <p class="section-subtitle">Distinct <a href="https://www.drupal.org/security">SA-CORE</a> security advisories per year, counted once even when the fix lands on several branches. One advisory can cover several vulnerabilities. This year is not over yet, so its bar is hatched <span class="hatch-swatch" aria-hidden="true"></span>.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const options = baseChartOptions({
-                legend: false,
-                yearTicks: false,
-                yBeginAtZero: true,
+        function createSecurityAdvisoriesChart(container, advisories) {
+            createBarChart(container, {
+                title: 'Security advisories per year',
+                subtitle: 'Distinct <a href="https://www.drupal.org/security">SA-CORE</a> security advisories per year, counted once even when the fix lands on several branches. One advisory can cover several vulnerabilities.',
                 yTitle: 'Advisories',
-                tooltipCallbacks: {
-                    label: tooltipContext => sorted[tooltipContext.dataIndex].year === runningYear
-                        ? `${tooltipContext.parsed.y} advisories so far, through ${throughDay}`
-                        : `${tooltipContext.parsed.y} advisories`
-                }
-            });
-            new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: sorted.map(entry => entry.year === runningYear ? `${entry.year} so far` : entry.year.toString()),
-                    datasets: [{
-                        label: 'Advisories',
-                        data: sorted.map(entry => entry.count),
-                        backgroundColor: colors.production,
-                        hatched: sorted.map(entry => entry.year === runningYear),
-                        ...BAR_STYLE
-                    }]
-                },
-                options
+                rows: advisories,
+                series: [{ label: 'Advisories', color: colors.production, value: row => row.count }],
             });
         }
 
-        function createDeprecationsChart(container, data) {
-            const deprecationData = data.filter(d => d.deprecations && Object.keys(d.deprecations).length > 0);
-            if (deprecationData.length < 2) return;
-
-            const deprecationSorted = [...deprecationData].sort((a, b) => a.date.localeCompare(b.date));
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Deprecated API surface</h2>
-                <p class="section-subtitle">Code marked deprecated and awaiting removal. Drupal marks an API deprecated, then removes it in a future release (typically a major version), so this count climbs as APIs are retired in favor of new ones and falls when those removals land.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const context = section.querySelector('canvas').getContext('2d');
-            new Chart(context, {
-                type: 'line',
-                data: {
-                    labels: deprecationSorted.map(d => d.date),
-                    datasets: [
-                        { label: 'Deprecated elements', data: deprecationSorted.map(d => Object.values(d.deprecations).reduce((sum, count) => sum + count, 0)), borderColor: colors.production, backgroundColor: colors.production, fill: true, borderWidth: 2, cubicInterpolationMode: 'monotone', pointRadius: 3 }
-                    ]
-                },
-                options: baseChartOptions({ legend: false, yBeginAtZero: true, yTitle: 'Deprecated elements' })
+        function createDeprecationsChart(container, snapshots) {
+            createTrendChart(container, {
+                title: 'Deprecated API surface',
+                subtitle: 'Code marked deprecated and awaiting removal. Drupal marks an API deprecated, then removes it in a future release (typically a major version), so this count climbs as APIs are retired in favor of new ones and falls when those removals land.',
+                yTitle: 'Deprecated elements',
+                rows: snapshots,
+                stacked: true,
+                series: [{ label: 'Deprecated elements', color: colors.production, value: snapshot => sum(Object.values(snapshot.deprecations)) }],
             });
         }
 
-        function createAntiPatternsChart(container, data) {
-            const patternsData = data.filter(d => d.production?.antipatterns && Object.keys(d.production?.antipatterns).length > 0);
-            if (patternsData.length < 2) return;
-
-            const sortedData = [...patternsData].sort((a, b) => a.date.localeCompare(b.date));
-            const series = [
-                { label: 'Magic keys', key: 'magicKeys', color: CATEGORICAL[0] },
-                { label: 'Deep arrays', key: 'deepArrays', color: CATEGORICAL[1] },
-                { label: 'Service locators', key: 'serviceLocators', color: CATEGORICAL[2] }
-            ];
-            const counts = series.map(entry => sortedData.map(d => d.production?.antipatterns?.[entry.key] || 0));
-            const densityPerThousand = series.map(entry => sortedData.map(d => (d.production?.antipatterns?.[entry.key] || 0) / (d.production?.lines || 1) * 1000));
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Drupal anti-patterns</h2>
-                <p class="section-subtitle">Code patterns with known downsides, so fewer is better. Toggle between the absolute count and the density per 1,000 lines of code, which adjusts for the codebase growing over time. PHP production code only; excludes tests and vendor dependencies.</p>
-                <ul class="metric-list">
+        function createAntiPatternsChart(container, snapshots) {
+            createTrendChart(container, {
+                title: 'Drupal anti-patterns',
+                subtitle: 'Code patterns with known downsides, so fewer is better. Toggle between the absolute count and the density per 1,000 lines of code, which adjusts for the codebase growing over time. PHP production code only; excludes tests and vendor dependencies.',
+                details: `<ul class="metric-list">
                     <li><strong>Magic keys</strong>: #-prefixed array keys require memorization and lack IDE support. Inherent to Drupal's render array architecture.</li>
                     <li><strong>Deep arrays</strong>: arrays nested 3+ levels deep are hard to read and refactor.</li>
                     <li><strong>Service locators</strong>: static <code>\\Drupal::</code> calls hide dependencies and hinder testing.</li>
-                </ul>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const chart = new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'line',
-                data: {
-                    labels: sortedData.map(d => d.date),
-                    datasets: series.map((entry, index) => ({
-                        label: entry.label,
-                        data: counts[index].slice(),
-                        borderColor: entry.color,
-                        backgroundColor: entry.color,
-                        fill: true,
-                        borderWidth: 2,
-                        cubicInterpolationMode: 'monotone',
-                        pointRadius: 3
-                    }))
-                },
-                options: baseChartOptions({
-                    stacked: true,
-                    yBeginAtZero: true,
-                    yTitle: 'Count',
-                    tooltipCallbacks: { label: tooltipContext => `${tooltipContext.dataset.label}: ${tooltipContext.parsed.y.toLocaleString()}` }
-                })
-            });
-
-            modeSwitch(section, chart, {
-                modes: ['Absolute', 'Density'],
-                apply: density => {
-                    chart.data.datasets.forEach((dataset, index) => {
-                        dataset.data = (density ? densityPerThousand : counts)[index].slice();
-                    });
-                    chart.options.scales.y.title.text = density ? 'Density (per 1k lines)' : 'Count';
-                    chart.options.plugins.tooltip.callbacks.label = density
-                        ? tooltipContext => `${tooltipContext.dataset.label}: ${tooltipContext.parsed.y.toFixed(2)} per 1k lines`
-                        : tooltipContext => `${tooltipContext.dataset.label}: ${tooltipContext.parsed.y.toLocaleString()}`;
+                </ul>`,
+                yTitle: 'Count',
+                rows: snapshots,
+                stacked: true,
+                series: [
+                    { label: 'Magic keys', color: CATEGORICAL[0], value: snapshot => snapshot.production.antipatterns.magicKeys },
+                    { label: 'Deep arrays', color: CATEGORICAL[1], value: snapshot => snapshot.production.antipatterns.deepArrays },
+                    { label: 'Service locators', color: CATEGORICAL[2], value: snapshot => snapshot.production.antipatterns.serviceLocators },
+                ],
+                secondView: {
+                    name: 'Density', yTitle: 'Density (per 1k lines)',
+                    convert: columns => columns.map(counts => counts.map((count, index) => count / snapshots[index].production.lines * 1000)),
+                    format: value => `${value.toFixed(2)} per 1k lines`,
                 },
             });
         }
 
-        function createSurfaceAreaChart(container, data) {
-            const sortedData = chartRules.documentedHookSnapshots(data
-                .filter(snapshot => snapshot.surfaceArea && Object.keys(snapshot.surfaceArea).length > 0)
-                .sort((first, second) => first.date.localeCompare(second.date)));
-            if (sortedData.length < 2) return;
-
+        function createSurfaceAreaChart(container, snapshots) {
             // Order: foundational (bottom of stack) to specific/largest (top).
-            const series = [
-                { label: 'Global functions', key: 'globalFunctions', color: CATEGORICAL[0] },
-                { label: 'Hooks', key: 'hooks', color: CATEGORICAL[1] },
-                { label: 'Services', key: 'services', color: CATEGORICAL[2] },
-                { label: 'Events', key: 'events', color: CATEGORICAL[3] },
-                { label: 'Plugin types', key: 'pluginTypes', color: CATEGORICAL[4] },
-                { label: 'YAML formats', key: 'yamlFormats', color: CATEGORICAL[5] },
-                { label: 'Magic keys', key: 'magicKeys', color: CATEGORICAL[6] },
-                { label: 'Interface methods', key: 'interfaceMethods', color: CATEGORICAL[7] }
-            ];
-
-            createStackedChart(container, {
+            const categories = {
+                globalFunctions: 'Global functions', hooks: 'Hooks', services: 'Services', events: 'Events',
+                pluginTypes: 'Plugin types', yamlFormats: 'YAML formats', magicKeys: 'Magic keys', interfaceMethods: 'Interface methods',
+            };
+            createTrendChart(container, {
                 title: 'API surface area',
-                subtitle: `Since Drupal 7, Drupal Core has added functionality (like Views), removed features, and consolidated competing APIs into shared solutions (like Single Directory Components). Because the functionality changed, the trend doesn't tell you whether Drupal has become easier or harder to learn.</p><p class="section-subtitle">The chart shows how Drupal moved from procedural code (global functions) to object-oriented code (interface methods, services, plugins, events and more). It also shows the extension points developers need to learn, and the API surface Core maintainers are responsible for.`,
-                labels: sortedData.map(d => d.date),
-                datasets: series.map(entry => ({
-                    label: entry.label,
-                    data: sortedData.map(d => d.surfaceArea?.[entry.key]?.length || 0),
-                    borderColor: entry.color,
-                    backgroundColor: entry.color
+                subtitle: "Since Drupal 7, Drupal Core has added functionality (like Views), removed features, and consolidated competing APIs into shared solutions (like Single Directory Components). Because the functionality changed, the trend doesn't tell you whether Drupal has become easier or harder to learn.",
+                details: '<p class="section-subtitle">The chart shows how Drupal moved from procedural code (global functions) to object-oriented code (interface methods, services, plugins, events and more). It also shows the extension points developers need to learn, and the API surface Core maintainers are responsible for.</p>',
+                yTitle: 'Extension points',
+                rows: chartRules.documentedHookSnapshots(snapshots),
+                stacked: true,
+                series: Object.entries(categories).map(([category, label], index) => ({
+                    label, color: CATEGORICAL[index], value: snapshot => snapshot.surfaceArea[category].length,
                 })),
-                absoluteStacked: true
+                secondView: RELATIVE,
             });
         }
 
         function createContributorsChart(container, contributors) {
-            const rows = contributors || [];
-            if (rows.length < 2) return;
-            const sorted = [...rows].sort((first, second) => first.year - second.year);
-
-            // One bar per year, first-time contributors at the base because they are the
-            // renewal signal. A credit is defined here, on the first card that counts them.
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>People credited</h2>
-                <p class="section-subtitle">People credited in Drupal Core commits each year, first-time contributors at the bottom and returning contributors on top. Higher is better for both.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const options = baseChartOptions({
-                stacked: true,
-                yearTicks: false,
-                yBeginAtZero: true,
+            // First-time contributors at the base because they are the renewal signal.
+            createBarChart(container, {
+                title: 'People credited',
+                subtitle: 'People credited in Drupal Core commits each year, first-time contributors at the bottom and returning contributors on top. Higher is better for both.',
                 yTitle: 'People credited',
-                layeredLegend: true,
-                tooltipCallbacks: {
-                    label: tooltipContext => `${tooltipContext.dataset.label}: ${tooltipContext.parsed.y.toLocaleString()}`,
-                    footer: tooltipItems => `${sorted[tooltipItems[0].dataIndex].peopleCredited.toLocaleString()} people credited in total`
-                }
-            });
-
-            new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: sorted.map(entry => entry.year.toString()),
-                    datasets: [
-                        { label: 'First-time contributors', data: sorted.map(entry => entry.firstTimeCredited), backgroundColor: CATEGORICAL[1], ...BAR_STYLE },
-                        { label: 'Returning contributors', data: sorted.map(entry => entry.peopleCredited - entry.firstTimeCredited), backgroundColor: colors.production, ...BAR_STYLE }
-                    ]
-                },
-                options
+                rows: contributors,
+                series: [
+                    { label: 'First-time contributors', color: CATEGORICAL[1], value: row => row.firstTimeCredited },
+                    { label: 'Returning contributors', color: colors.production, value: row => row.peopleCredited - row.firstTimeCredited },
+                ],
             });
         }
 
@@ -1656,73 +1474,30 @@
                 .map(meta => ({ ...meta, color: generationColor(meta) }));
         };
 
-        // Each generation's share of a year's credits, as percentages keyed by band.
-        const generationShares = creditsByFirstYear => {
-            const credits = {};
-            let total = 0;
-            for (const [firstYear, count] of Object.entries(creditsByFirstYear || {})) {
-                const key = generationOf(Number(firstYear)).key;
-                credits[key] = (credits[key] || 0) + count;
-                total += count;
-            }
-            return Object.fromEntries(Object.entries(credits).map(([key, count]) => [key, total ? count / total * 100 : 0]));
-        };
-
         function createCoreGenerationsChart(container, contributors) {
             // Every credit of the year by the generation of the person credited, as a
             // share, so no top-N cutoff decides who counts. Bars, not
             // smoothed areas, which drew each band before its generation's first year.
-            const rows = contributors || [];
-            if (rows.length < 2) return;
-            const sorted = [...rows].sort((first, second) => first.year - second.year);
-            const newest = sorted[sorted.length - 1];
-            const bands = generationBands(sorted);
-            const shares = sorted.map(entry => generationShares(entry.creditsByFirstYear));
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Credits by when people joined</h2>
-                <p class="section-subtitle">Each year's credits on Drupal Core, split by when each person joined, meaning their first credit, in five-year groups. A group keeps taking in newcomers until its five years are up, so in those years its band includes people who just arrived, and those years are hatched <span class="hatch-swatch" aria-hidden="true"></span>. After that nobody new joins it, so its band shows whether its people do a larger or smaller share of the work from year to year. The more of the work newer groups do, the less Core depends on people who joined long ago.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const options = baseChartOptions({
-                stacked: true,
-                yearTicks: false,
-                yBeginAtZero: true,
-                yMax: 100,
+            const yearOf = row => Number(row.through.slice(0, 4));
+            const newestYear = Math.max(...contributors.map(yearOf));
+            createBarChart(container, {
+                title: 'Credits by when people joined',
+                subtitle: 'Each year\'s credits on Drupal Core, split by when each person joined, meaning their first credit, in five-year groups. A group keeps taking in newcomers until its five years are up, so in those years its band includes people who just arrived, and those years are hatched <span class="hatch-swatch" aria-hidden="true"></span>. After that nobody new joins it, so its band shows whether its people do a larger or smaller share of the work from year to year. The more of the work newer groups do, the less Core depends on people who joined long ago.',
                 yTitle: "Share of the year's credits",
-                layeredLegend: true,
-                lastBarLabels: { format: value => `${Math.round(value)}%` },
-                yTicksCallback: value => value + '%'
-            });
-            // Legend and tooltip both list the top band (newest) first, the order the
-            // eye reads the stack.
-            options.plugins.legend.reverse = true;
-            options.plugins.tooltip.itemSort = (first, second) => second.datasetIndex - first.datasetIndex;
-            options.plugins.tooltip.filter = tooltipItem => tooltipItem.parsed.y !== 0;
-            options.plugins.tooltip.callbacks = {
-                label: tooltipContext => `${tooltipContext.dataset.label}: ${tooltipContext.parsed.y.toFixed(1)}% of ${tooltipContext.label}'s credits`
-            };
-
-            new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: sorted.map(entry => entry.year.toString()),
-                    datasets: bands.map(band => ({
-                        // A generation still arriving is named by the years it covers so far, not by
-                        // years that have not happened yet.
-                        label: band.end <= newest.year ? band.label : band.start === newest.year ? `Joined ${band.start}` : `Joined ${band.start}-${newest.year}`,
-                        data: shares.map(byBand => byBand[band.key] || 0),
-                        backgroundColor: band.color,
-                        // Two blind readers took the newest band's growth for newcomers taking a
-                        // growing share. It grows because its people are still arriving: measured
-                        // over a rolling five years, newcomers' share was no higher in 2025 than in 2019.
-                        hatched: sorted.map(entry => band.start !== null && entry.year <= band.end),
-                        ...BAR_STYLE
-                    }))
-                },
-                options
+                rows: contributors,
+                shares: true,
+                series: generationBands(contributors).map(band => ({
+                    // A generation still arriving is named by the years it covers so far, not by
+                    // years that have not happened yet.
+                    label: band.end <= newestYear ? band.label : band.start === newestYear ? `Joined ${band.start}` : `Joined ${band.start}-${newestYear}`,
+                    color: band.color,
+                    value: row => sum(Object.entries(row.creditsByFirstYear)
+                        .filter(([firstYear]) => generationOf(Number(firstYear)).key === band.key).map(([, credits]) => credits)),
+                    // Two blind readers took the newest band's growth for newcomers taking a
+                    // growing share. It grows because its people are still arriving: measured
+                    // over a rolling five years, newcomers' share was no higher in 2025 than in 2019.
+                    hatched: row => band.start !== null && yearOf(row) <= band.end,
+                })),
             });
         }
 
@@ -1741,82 +1516,29 @@
         ];
 
         function createCreditCountChart(container, contributors) {
-            const rows = (contributors || []).filter(entry => entry.peopleByCreditCount);
-            if (rows.length < 2) return;
-            const sorted = [...rows].sort((first, second) => first.year - second.year);
-
-            // Per year and band: how many people, and their share of the year's credits.
-            // People with equal credits may fall on either side of a cut; the shares do
-            // not depend on which.
-            const bandsByYear = sorted.map(entry => {
-                const credits = Object.entries(entry.peopleByCreditCount)
+            // The credits of each person in a band. People with equal credits may fall on
+            // either side of a cut; the shares do not depend on which.
+            const creditsIn = (row, band) => {
+                const credits = Object.entries(row.peopleByCreditCount)
                     .flatMap(([count, people]) => Array(people).fill(Number(count)))
                     .sort((first, second) => second - first);
-                const allCredits = credits.reduce((sum, count) => sum + count, 0);
-                return CREDIT_RANK_BANDS.map(band => {
-                    const group = credits.slice(Math.floor(band.from * credits.length), Math.floor(band.to * credits.length));
-                    const groupCredits = group.reduce((sum, count) => sum + count, 0);
-                    return { people: group.length, share: allCredits ? groupCredits / allCredits * 100 : 0 };
-                });
-            });
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Credits by contributor percentile</h2>
-                <p class="section-subtitle">Each year's credits on Drupal Core, split by who earned them, counting from the most credited person down: the top 1% of people, the next 9%, the next 40%, and the bottom 50%. The dashed line marks half the credits (see People with half the credits). The larger the darkest band, the more Core depends on a few people.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const options = baseChartOptions({
-                stacked: true,
-                yearTicks: false,
-                yBeginAtZero: true,
-                yMax: 100,
-                yTitle: "Share of the year's credits",
-                layeredLegend: true,
-                lastBarLabels: { format: value => `${Math.round(value)}%` },
-                yTicksCallback: value => value + '%'
-            });
-            options.plugins.legend.reverse = true;
-            options.plugins.tooltip.itemSort = (first, second) => second.datasetIndex - first.datasetIndex;
-            options.plugins.tooltip.callbacks = {
-                label: tooltipContext => {
-                    const band = bandsByYear[tooltipContext.dataIndex][tooltipContext.datasetIndex];
-                    const people = `${band.people.toLocaleString()} ${band.people === 1 ? 'person' : 'people'}`;
-                    return `${tooltipContext.dataset.label} (${people}): ${band.share.toFixed(1)}% of the credits`;
-                }
+                return credits.slice(Math.floor(band.from * credits.length), Math.floor(band.to * credits.length));
             };
-
-            new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: sorted.map(entry => entry.year.toString()),
-                    datasets: CREDIT_RANK_BANDS.map((band, index) => ({
-                        label: band.label,
-                        data: bandsByYear.map(bands => bands[index].share),
-                        backgroundColor: band.color,
-                        ...BAR_STYLE
-                    }))
-                },
-                options,
-                // Half the credits, the cut People with half the credits makes, drawn over
-                // the bars because a gridline would sit behind them.
-                plugins: [{
-                    id: 'halfCreditsLine',
-                    afterDatasetsDraw: chart => {
-                        const { ctx: context, chartArea, scales } = chart;
-                        const y = scales.y.getPixelForValue(50);
-                        context.save();
-                        context.strokeStyle = DARK_INK;
-                        context.lineWidth = 1.5;
-                        context.setLineDash([6, 4]);
-                        context.beginPath();
-                        context.moveTo(chartArea.left, y);
-                        context.lineTo(chartArea.right, y);
-                        context.stroke();
-                        context.restore();
-                    }
-                }]
+            createBarChart(container, {
+                title: 'Credits by contributor percentile',
+                subtitle: "Each year's credits on Drupal Core, split by who earned them, counting from the most credited person down: the top 1% of people, the next 9%, the next 40%, and the bottom 50%. The dashed line marks half the credits (see People with half the credits). The larger the darkest band, the more Core depends on a few people.",
+                yTitle: "Share of the year's credits",
+                rows: contributors,
+                shares: true,
+                series: CREDIT_RANK_BANDS.map(band => ({
+                    label: band.label,
+                    color: band.color,
+                    value: row => sum(creditsIn(row, band)),
+                    // Blind readers took a band's share of credits for its number of people.
+                    detail: row => `${creditsIn(row, band).length.toLocaleString()} people`,
+                })),
+                // The cut People with half the credits makes.
+                referenceLine: 50,
             });
         }
 
@@ -1827,92 +1549,29 @@
             // rise into it crossed the credit system's start (CONTRIBUTORS_SINCE in
             // analyze.py), so the years before could not say whether that year was unusual.
             //
-            // Plain bars, one color: split by generation, small counts became unreadable
-            // slivers. The color is the top band's on the percentile card below, so the few
-            // people both cards are about look the same on each.
-            const rows = (contributors || []).filter(entry => entry.halfOfCredits != null);
-            if (rows.length < 2) return;
-            const sorted = [...rows].sort((first, second) => first.year - second.year);
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>People with half the credits</h2>
-                <p class="section-subtitle">Each year, how many people it takes to reach half of all credits on Drupal Core, counting from the most credited person down. Fewer people means more of Core's work depends on a small group, so lower is riskier.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            new Chart(section.querySelector('canvas').getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: sorted.map(entry => entry.year.toString()),
-                    datasets: [{ label: 'People', data: sorted.map(entry => entry.halfOfCredits), backgroundColor: AGE_RAMP[7], ...BAR_STYLE }]
-                },
-                options: baseChartOptions({
-                    legend: false,
-                    yearTicks: false,
-                    yBeginAtZero: true,
-                    yTitle: 'People with half the credits',
-                    // The tooltip always names the whole population, so the bar can never
-                    // be read as the number of people contributing.
-                    tooltipCallbacks: {
-                        label: tooltipContext => {
-                            const row = sorted[tooltipContext.dataIndex];
-                            return `${row.halfOfCredits} of the ${row.peopleCredited.toLocaleString()} people credited in ${row.year} accounted for half of all credits`;
-                        }
-                    }
-                })
+            // One color: split by generation, small counts became unreadable slivers. It is
+            // the top band's on the percentile card below, so the few people both cards are
+            // about look the same on each.
+            createBarChart(container, {
+                title: 'People with half the credits',
+                subtitle: "Each year, how many people it takes to reach half of all credits on Drupal Core, counting from the most credited person down. Fewer people means more of Core's work depends on a small group, so lower is riskier.",
+                yTitle: 'People with half the credits',
+                rows: contributors,
+                series: [{
+                    label: 'People with half the credits', color: AGE_RAMP[7], value: row => row.halfOfCredits,
+                    // Names everyone, so the bar is never read as the number of people contributing.
+                    detail: row => `of ${row.peopleCredited.toLocaleString()} credited`,
+                }],
             });
         }
 
-
-        function createCommitsPerYearChart(container, monthlyCommits) {
-            if (!monthlyCommits || monthlyCommits.length < 2) return;
-
-            // Yearly totals are a rolled-up view of the monthly series (not stored).
-            const byYear = new Map();
-            const monthsSeen = new Map();
-            monthlyCommits.forEach(month => {
-                const year = month.date.slice(0, 4);
-                byYear.set(year, (byYear.get(year) || 0) + chartRules.commitTotal(month));
-                monthsSeen.set(year, (monthsSeen.get(year) || 0) + 1);
-            });
-            // Draw complete years only. A part-elapsed year sits beside full ones and
-            // reads as a collapse in activity, which is the misreading this prevents.
-            // Counting months rather than deleting the running year covers BOTH edges:
-            // the time-range selector clips the series at arbitrary months, so choosing
-            // "Drupal 10 (2022-12)" would otherwise open on a one-month 2022 bar next to
-            // a full 2023. The running year is caught by the same rule.
-            for (const [year, months] of monthsSeen) {
-                if (months < 12) byYear.delete(year);
-            }
-            const years = [...byYear.keys()].sort();
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Commits per year</h2>
-                <p class="section-subtitle">Commits to Drupal Core each year. The strategic initiatives are counted separately below. The current year is left out until it ends.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const context = section.querySelector('canvas').getContext('2d');
-            const labels = years;
-            const data = years.map(year => byYear.get(year));
-
-            new Chart(context, {
-                type: 'bar',
-                data: {
-                    labels,
-                    datasets: [{ label: 'Commits', data, backgroundColor: colors.production, ...BAR_STYLE }]
-                },
-                options: baseChartOptions({
-                    legend: false,
-                    yearTicks: false,
-                    yBeginAtZero: true,
-                    yTitle: 'Commits',
-                    tooltipCallbacks: {
-                        label: (tooltipContext) => `${tooltipContext.parsed.y.toLocaleString()} commits`
-                    }
-                })
+        function createCommitsPerYearChart(container, yearlyCommits) {
+            createBarChart(container, {
+                title: 'Commits per year',
+                subtitle: 'Commits to Drupal Core each year. The strategic initiatives are counted separately below.',
+                yTitle: 'Commits',
+                rows: yearlyCommits,
+                series: [{ label: 'Commits', color: colors.production, value: row => row.commits }],
             });
         }
 
@@ -1962,12 +1621,10 @@
             }
             const lastMonthIndex = current.reduce((last, value, index) => value != null ? index : last, -1);
 
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Commits per month vs recent years</h2>
-                <p class="section-subtitle">Core commits per month in ${currentYear}${inProgress ? ' so far' : ''}, against the ${referenceYears.length} years before it. The gray band is the 10th to 90th percentile and the dashed line the average. Months above the average are green.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
+            const section = createCard(container, {
+                title: 'Commits per month vs recent years',
+                subtitle: `Core commits per month in ${currentYear}${inProgress ? ' so far' : ''}, against the ${referenceYears.length} years before it. The gray band is the 10th to 90th percentile and the dashed line the average. Months above the average are green.`,
+            });
 
             // Direct labels in the empty right half (this year stops at its last complete
             // month, the reference lines run the full year), so the marks name themselves
@@ -2041,80 +1698,18 @@
         }
 
         function createCommitTypeDistributionChart(container, monthlyCommits) {
-            if (!monthlyCommits || monthlyCommits.length < 2) return;
-
-            const filtered = chartRules.classifiedMonths(monthlyCommits);
-
-            if (filtered.length < 1) return;
-
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `<h2>Features vs tasks vs bugs</h2>
-                <p class="section-subtitle">Core commits by the type in their subject line. Tasks include both maintenance work (documentation, tests, CI, refactoring) and innovation (smaller enhancements, new feature follow-ups). Feature work usually lands across several commits typed as tasks or fixes, matures in external repositories before arriving in Core, and by design much of Drupal's innovation happens in contributed modules this chart never sees.</p>
-                <div class="chart-container"><canvas></canvas></div>`;
-            container.appendChild(section);
-
-            const context = section.querySelector('canvas').getContext('2d');
-            const labels = filtered.map(d => d.date);
-
-            const getPercent = (d, field) => {
-                const total = chartRules.commitTotal(d);
-                return total > 0 ? (d[field] / total) * 100 : 0;
-            };
-
-            const options = baseChartOptions({
-                stacked: true,
-                yearTicks: false,
-                yBeginAtZero: true,
-                yMax: 100,
+            createBarChart(container, {
+                title: 'Features vs tasks vs bugs',
+                subtitle: "Core commits by the type in their subject line. Tasks include both maintenance work (documentation, tests, CI, refactoring) and innovation (smaller enhancements, new feature follow-ups). Feature work usually lands across several commits typed as tasks or fixes, matures in external repositories before arriving in Core, and by design much of Drupal's innovation happens in contributed modules this chart never sees.",
                 yTitle: "Share of the month's commits",
-                layeredLegend: true,
-                lastBarLabels: { format: value => `${Math.round(value)}%` },
-                yTicksCallback: (value) => value + '%',
-                tooltipCallbacks: {
-                    label: (tooltipContext) => `${tooltipContext.dataset.label}: ${tooltipContext.parsed.y.toFixed(1)}%`
-                }
-            });
-            // Legend and tooltip list the top band first, the order the eye reads the stack.
-            options.plugins.legend.reverse = true;
-            options.plugins.tooltip.itemSort = (first, second) => second.datasetIndex - first.datasetIndex;
-
-            new Chart(context, {
-                type: 'bar',
-                data: {
-                    labels,
-                    datasets: [
-                        {
-                            label: 'Features',
-                            data: filtered.map(d => getPercent(d, 'features')),
-                            backgroundColor: CATEGORICAL[0],
-                            ...BAR_STYLE
-                        },
-                        {
-                            label: 'Tasks',
-                            data: filtered.map(d => getPercent(d, 'maintenance')),
-                            backgroundColor: CATEGORICAL[2],
-                            ...BAR_STYLE
-                        },
-                        {
-                            label: 'Bugs',
-                            data: filtered.map(d => getPercent(d, 'bugs')),
-                            backgroundColor: CATEGORICAL[3],
-                            ...BAR_STYLE
-                        },
-                        {
-                            label: 'Uncategorized',
-                            data: filtered.map(d => getPercent(d, 'uncategorized')),
-                            backgroundColor: '#e2e8f0',
-                            // A gray edge rather than the white seam: the band is the top of
-                            // the stack and nearly as pale as the card behind it.
-                            ...BAR_STYLE,
-                            borderColor: '#cbd5e1'
-                        }
-                    ]
-                },
-                options
+                rows: chartRules.classifiedMonths(monthlyCommits),
+                shares: true,
+                series: [
+                    { label: 'Features', color: CATEGORICAL[0], value: month => month.features },
+                    { label: 'Tasks', color: CATEGORICAL[2], value: month => month.maintenance },
+                    { label: 'Bugs', color: CATEGORICAL[3], value: month => month.bugs },
+                    { label: 'Uncategorized', color: '#cbd5e1', value: month => month.uncategorized },
+                ],
             });
         }
 
@@ -2191,7 +1786,7 @@
                 return;
             }
 
-            const snapshots = [...data.snapshots].sort((a, b) => b.date.localeCompare(a.date));
+            const { snapshots } = data;
 
             // Sections and their order come from a card sort and a tree test with readers
             // outside Drupal. Each subtitle doubles as the table of contents entry; each
@@ -2199,7 +1794,7 @@
             // data.json and makes long-run claims only, in words.
             const sections = [
                 { id: 'activity', title: 'Activity', subtitle: 'How much work goes into Drupal Core, how much goes into the strategic initiatives in their own repositories, and what kind of work it is.', story: ['Commits to Drupal Core have held a steady pace since Drupal 8 shipped, below the busier years of its rewrite. The strategic initiatives each work in their own repository, so their commits are counted separately from Core\'s. Since Core began labeling commits by type, most carry the task or fix prefix; read the features band as a floor, because feature work lands across commits typed as tasks and fixes, and much of Drupal\'s innovation happens in contributed modules this section never sees.'] },
-                { id: 'people', title: 'People', subtitle: 'Who does the work, and how much of it rests on a few people.', story: ['Since drupal.org\'s credit system began, the number of people credited on Drupal Core each year has risen and fallen without a lasting trend, but fewer of them are new, and the group carrying half of the credits has shrunk.'] },
+                { id: 'people', title: 'People', subtitle: 'Who does the work, and how much of it rests on a few people.', story: ['Since drupal.org\'s credit system began, fewer of the people credited on Drupal Core each year are new, and the group carrying half of the credits has shrunk.'] },
                 { id: 'security', title: 'Security', subtitle: 'Security problems fixed in Drupal Core each year, counted by the advisories published for them.', story: ['Drupal Core has published security advisories every year of the series, more in some years than others. The count shows fixes shipped, not how safe Drupal is: a year with more advisories is not necessarily a less safe year.'] },
                 { id: 'codebase', title: 'Codebase', subtitle: 'How big Drupal Core is, how much of it is object-oriented, how old the code is, and what it depends on.', story: ['Drupal Core has several times as much production code as in 2011, before the Drupal 8 rewrite, and nearly all of its PHP is object-oriented. Code last changed in the Drupal 8 years shrinks every year as newer work changes or removes it. Core has more lines of test code than production code.'] },
                 { id: 'api', title: 'Developer API', subtitle: 'The extension points developers build on, with a browsable list, how precisely they are typed, and how they are deprecated and removed.', story: ['The number of extension points grew with the object-oriented rewrite, peaked in the late 2010s and has edged down since, as global functions are retired. A growing share of parameters and return values declare specific types. Deprecated APIs pile up during each major release cycle and are removed around the next major release.'] },
@@ -2228,7 +1823,7 @@
             // happening now", so they read the unfiltered series and ignore the time-range
             // selectors.
             addSection('activity');
-            createCommitsPerYearChart(container, data.monthlyCommits);
+            createCommitsPerYearChart(container, data.yearlyCommits);
             createInitiativeCommitsChart(container, data.initiatives);
             createActivityVsNormalChart(container, allCommitsMonthly);
             createCommitTypeDistributionChart(container, allCommitsMonthly);
@@ -2242,12 +1837,10 @@
             createCreditCountChart(container, data.contributors);
 
             addSection('security');
-            createSecurityAdvisoriesChart(container, data.securityAdvisories, data.generatedAt);
+            createSecurityAdvisoriesChart(container, data.securityAdvisories);
 
             addSection('codebase');
-            createLocChart(container, snapshots, 'Lines of code',
-                'Production and test source lines in Drupal Core over time.'
-                + ' Measures non-blank, non-comment lines (SLOC). PHP code only; excludes vendor dependencies.');
+            createLocChart(container, snapshots);
             createLanguageMixChart(container, snapshots);
             createSourceCodeAgeChart(container, data.sourceCodeAge);
             createDependenciesChart(container, snapshots);
@@ -2298,12 +1891,6 @@
         }
 
         // A PNG of the card, drawn in the browser from the chart's own canvas.
-        //
-        // The exported image carries the title and subtitle, not just the plot. That is
-        // deliberate: these images travel, and a chart that arrives without the sentence
-        // saying which direction is good, or which years are excluded and why, is the
-        // failure mode this dashboard spends most of its effort avoiding. The subtitle
-        // is the caveat, so it ships with the picture.
         //
         // Canvas rather than a screenshot library: Chart.js already has the plot in a
         // canvas, so this needs nothing installed and always matches what is on screen.
@@ -2422,18 +2009,19 @@
         }
 
         // Clip every series to an inclusive [start, end] window of 'YYYY-MM' bounds (null
-        // for open-ended). A dated point is kept when its date is inside; a calendar year
-        // only when the whole year is, the rule commits per year already follows.
+        // for open-ended). A dated point is kept when its date is inside; a yearly bar only
+        // when all twelve of its months are.
         function filterDataByRange(data, start, end) {
             const inMonths = date => chartRules.monthInRange(date, start, end);
-            const inYears = year => chartRules.yearInRange(year, start, end);
+            const inYears = through => chartRules.yearInRange(through, start, end);
             return {
                 ...data,
                 snapshots: data.snapshots.filter(snapshot => inMonths(snapshot.date)),
                 monthlyCommits: data.monthlyCommits?.filter(month => inMonths(month.date)),
                 initiatives: data.initiatives?.filter(month => inMonths(month.date)),
-                contributors: data.contributors?.filter(entry => inYears(entry.year)),
-                securityAdvisories: data.securityAdvisories?.filter(entry => inYears(entry.year)),
+                yearlyCommits: data.yearlyCommits.filter(row => inYears(row.through)),
+                contributors: data.contributors.filter(row => inYears(row.through)),
+                securityAdvisories: data.securityAdvisories.filter(row => inYears(row.through)),
                 sourceCodeAge: data.sourceCodeAge?.filter(entry => inMonths(entry.date)),
                 pagePerformance: clipPinnedRows(data.pagePerformance, start, end),
                 // Where the charts dated by day end: the last day of the end month, or

@@ -22,14 +22,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 sys.path.insert(0, str(Path(__file__).parent))
 import analyze as analyze_module  # noqa: E402
-from analyze import (STRATEGIC_REPOS, CreditHistory, classify_commit,  # noqa: E402
+from analyze import (STRATEGIC_REPOS, classify_commit,  # noqa: E402
                      extract_credits, get_contributors_per_year, refuse_degraded_write,
                      to_index_ranges)
 from git_fixtures import commit, commit_change, git_history, init, merge, run_git  # noqa: E402
 from test_definitions import measure_snapshot  # noqa: E402
 
-# The runs these tests describe happen in 2026, so the latest complete year is 2025.
-RUNNING_YEAR = 2026
+# The runs these tests describe happen in January 2026, so every bar is a calendar year and the
+# latest is 2025. Tests about the bar that ends in another month name their own month.
+RUNNING_MONTH = "2026-01"
+
+
+def contributor_row(credits, through, running_month=RUNNING_MONTH):
+    return next(row for row in get_contributors_per_year(credits, running_month) if row["through"] == through)
 
 
 class ExtractCreditsTest(unittest.TestCase):
@@ -98,30 +103,28 @@ class SecurityAdvisoryTest(unittest.TestCase):
     subjects zero-pad inconsistently and SA-CORE-2009-03 is the same advisory as
     SA-CORE-2009-003. Keying on the raw string counted 2009 and 2010 twice.
 
-    The parsing tests call the module's own advisories_by_year: an earlier version
+    The parsing tests call the module's own advisories_per_year: an earlier version
     asserted against a regex copy-pasted into the test, so it validated the copy rather
     than the module. The walk itself runs real git.
     """
 
-    def advisories_from(self, subjects, running_year=None):
-        """Counts by year. A test about parsing leaves the window alone, where it ends in the
-        year of the newest advisory named; a test about the window itself names the year."""
-        newest = max(int(year) for year, _ in analyze_module.ADVISORY.findall(subjects))
-        return {row["year"]: row["count"]
-                for row in analyze_module.advisories_by_year(subjects, running_year or newest)}
+    def advisories_from(self, *commits, running_month=RUNNING_MONTH):
+        """Counts by the month each bar ends in, from (month, subject) commits."""
+        return {row["through"]: row["count"] for row in analyze_module.advisories_per_year(commits, running_month)}
 
-    def test_the_running_year_is_counted_so_far(self):
-        # A count can only grow as its year goes on, so the year so far understates nothing
-        # it claims; the chart marks it as still counting.
-        self.assertEqual(self.advisories_from("SA-CORE-2025-001\nSA-CORE-2026-002\n", running_year=2026),
-                         {2025: 1, 2026: 1})
+    def test_an_advisory_counts_in_the_twelve_months_its_first_commit_landed_in(self):
+        self.assertEqual(self.advisories_from(("2025-03", "SA-CORE-2025-001"), ("2025-08", "SA-CORE-2025-002"),
+                                              ("2026-02", "SA-CORE-2026-001"),
+                                              ("2026-04", "SA-CORE-2026-002"),  # the running month
+                                              running_month="2026-04"),
+                         {"2025-12": 2, "2026-03": 2})
 
     def test_a_finished_year_without_an_advisory_is_still_drawn(self):
         # Every other series stores its empty periods (finished_months). A year missing from
         # this one leaves the chart with no bar at all rather than a quiet year, and the guard
         # before the write cannot catch it, because the series still grew.
-        self.assertEqual(self.advisories_from("SA-CORE-2009-001\nSA-CORE-2011-001\n", running_year=2011),
-                         {2009: 1, 2010: 0, 2011: 1})
+        self.assertEqual(self.advisories_from(("2023-01", "SA-CORE-2023-001"), ("2025-01", "SA-CORE-2025-001")),
+                         {"2023-12": 1, "2024-12": 0, "2025-12": 1})
 
     def test_an_advisory_reachable_only_from_a_tag_counts(self):
         # Core tagged security releases from commits no branch holds (four
@@ -132,35 +135,28 @@ class SecurityAdvisoryTest(unittest.TestCase):
             commit_change(repository, "SA-CORE-2025-004 by bob", "2025-03-19")
             run_git(repository, "tag", "11.1.5")
             run_git(repository, "checkout", "--quiet", "main")
-            advisories = analyze_module.get_security_advisories(repository, 2025)
-        self.assertEqual(advisories, [{"year": 2025, "count": 1}])
+            advisories = analyze_module.get_security_advisories(repository, RUNNING_MONTH)
+        self.assertEqual(advisories, [{"through": "2025-12", "count": 1}])
 
     def test_zero_padding_variants_are_one_advisory(self):
-        counts = self.advisories_from("Fix for SA-CORE-2009-03\n"
-                                      "Rollback of SA-CORE-2009-003\n"
-                                      "Unrelated SA-CORE-2009-005\n")
-        self.assertEqual(counts, {2009: 2})
+        counts = self.advisories_from(("2025-02", "Fix for SA-CORE-2025-03"), ("2025-02", "Rollback of SA-CORE-2025-003"),
+                                      ("2025-02", "Unrelated SA-CORE-2025-005"))
+        self.assertEqual(counts, {"2025-12": 2})
 
-    def test_each_advisory_counts_once_however_many_commits_name_it(self):
-        # A fix, a follow-up and a backport all naming one advisory is one advisory.
-        counts = self.advisories_from("SA-CORE-2024-001 by alice\n"
-                                      "Follow-up to SA-CORE-2024-001\n"
-                                      "Backport of SA-CORE-2024-001\n")
-        self.assertEqual(counts, {2024: 1})
-
-    def test_advisories_are_grouped_by_their_own_year_not_the_commit_year(self):
-        counts = self.advisories_from("SA-CORE-2023-004\nSA-CORE-2024-002\nSA-CORE-2024-003\n")
-        self.assertEqual(counts, {2023: 1, 2024: 2})
+    def test_an_advisory_counts_once_when_its_first_commit_lands(self):
+        # A fix, and a follow-up a year later, newest first as git log lists them.
+        counts = self.advisories_from(("2025-01", "Follow-up to SA-CORE-2024-001"), ("2024-11", "SA-CORE-2024-001 by alice"))
+        self.assertEqual(counts, {"2024-12": 1, "2025-12": 0})
 
     def test_a_failed_git_command_stops_counting_advisories(self):
         # An empty series would publish a chart with a hole in it.
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(analyze_module.GitError):
-            analyze_module.get_security_advisories(Path(directory), 2026)
+            analyze_module.get_security_advisories(Path(directory), RUNNING_MONTH)
 
     def test_text_that_merely_resembles_an_advisory_is_not_counted(self):
-        counts = self.advisories_from("Mentions SA-CONTRIB-2024-001 and sa-core-2024-002\n"
-                                      "Real one: SA-CORE-2024-009\n")
-        self.assertEqual(counts, {2024: 1})
+        counts = self.advisories_from(("2025-05", "Mentions SA-CONTRIB-2025-001 and sa-core-2025-002"),
+                                      ("2025-05", "Real one: SA-CORE-2025-009"))
+        self.assertEqual(counts, {"2025-12": 1})
 
 
 def umami_history(directory: Path) -> Path:
@@ -413,48 +409,44 @@ class PlanSnapshotsTest(unittest.TestCase):
         self.assertEqual(planned, [("2025-07", "commit-2025-03-01", False), ("2025-09", "head", True)])
 
 
-def synthetic_history(events):
-    """Build a CreditHistory from {year: [names...]} without touching git."""
-    names_by_year, counts_by_year, first_seen = {}, {}, {}
-    for year, names in events.items():
-        names_by_year[year] = set(names)
-        counts_by_year[year] = collections.Counter(names)
-        for name in names:
-            if name not in first_seen or year < first_seen[name]:
-                first_seen[name] = year
-    return CreditHistory(names_by_year, counts_by_year, first_seen)
-
-
 class ContributorSeriesTest(unittest.TestCase):
+    """Credits are (name, month) pairs, one per credit."""
+
     def test_the_series_starts_in_the_credit_systems_first_full_year(self):
         # Earlier years are still read, so alice is not a first-timer in 2016.
-        history = synthetic_history({2015: ["alice"], 2016: ["alice", "bob"]})
-        rows = get_contributors_per_year(history, RUNNING_YEAR)
-        self.assertEqual([(row["year"], row["firstTimeCredited"]) for row in rows], [(2016, 1)])
+        rows = get_contributors_per_year([("alice", "2015-06"), ("alice", "2016-06"), ("bob", "2016-06")], "2017-01")
+        self.assertEqual([(row["through"], row["firstTimeCredited"]) for row in rows], [("2016-12", 1)])
 
-    def test_partial_years_are_not_emitted(self):
-        year = RUNNING_YEAR - 1
-        history = synthetic_history({
-            year - 4: ["alice", "bob"],
-            year - 3: ["alice"],
-            year - 2: ["alice", "carol"],
-            year - 1: ["alice"],
-            year: ["alice", "dave"],
-            year + 1: ["alice"],                # the running year, still partial
-        })
-        years = [row["year"] for row in get_contributors_per_year(history, RUNNING_YEAR)]
-        self.assertEqual(years[-1], year)
+    def test_the_last_bar_holds_the_twelve_months_through_the_last_finished_month(self):
+        credits = [("alice", "2024-11"), ("alice", "2025-03"),  # credited before the twelve months, so no first-timer
+                   ("bob", "2024-12"), ("carol", "2025-11"),
+                   ("dave", "2025-12")]  # the running month
+        row = contributor_row(credits, "2025-11", running_month="2025-12")
+        self.assertEqual((row["peopleCredited"], row["firstTimeCredited"]), (3, 2))
 
     def test_credits_by_first_year_account_for_every_credit(self):
         # Every credit of the year must land in the first-credit year of the
         # person who earned it.
-        year = RUNNING_YEAR - 1
-        history = synthetic_history({
-            year - 3: ["veteran"],
-            year: ["veteran", "veteran", "veteran", "newcomer"],
-        })
-        row = [r for r in get_contributors_per_year(history, RUNNING_YEAR) if r["year"] == year][0]
-        self.assertEqual(row["creditsByFirstYear"], {str(year - 3): 3, str(year): 1})
+        credits = [("veteran", "2022-03")] + [("veteran", "2025-05")] * 3 + [("newcomer", "2025-06")]
+        self.assertEqual(contributor_row(credits, "2025-12")["creditsByFirstYear"], {"2022": 3, "2025": 1})
+
+
+class YearlyCommitsTest(unittest.TestCase):
+    """Every yearly bar covers twelve finished months: the calendar years, then the twelve
+    months through the last finished one."""
+
+    def test_every_bar_adds_up_twelve_months_of_every_type(self):
+        # One commit a month in 2023, ten a month in 2024, a hundred in January and February 2025.
+        months = [{"date": month, "features": commits - 1, "bugs": 1}
+                  for month in analyze_module.finished_months("2023-01", "2025-03")
+                  for commits in [{"2023": 1, "2024": 10, "2025": 100}[month[:4]]]]
+        self.assertEqual(analyze_module.get_commits_per_year(months, "2025-03"),
+                         [{"through": "2023-12", "commits": 12}, {"through": "2024-12", "commits": 120},
+                          {"through": "2025-02", "commits": 300}])
+
+    def test_a_first_year_with_months_missing_gets_no_bar(self):
+        months = [{"date": month, "bugs": 1} for month in analyze_module.finished_months("2000-05", "2001-01")]
+        self.assertEqual(analyze_module.get_commits_per_year(months, "2001-01"), [])
 
 
 class CloneSyncTest(unittest.TestCase):
@@ -574,13 +566,13 @@ class CeremonialCommitTest(unittest.TestCase):
     def test_an_oversized_credit_list_is_dropped_entirely(self):
         crowd = ", ".join(f"person{i}" for i in range(analyze_module.CREDIT_LIST_LIMIT + 1))
         history = self.history_for([f"Issue #1 by {crowd}: Thank everyone"])
-        self.assertEqual(history.names_by_year.get(2024, set()), set())
+        self.assertEqual(history, [])
 
     def test_a_large_but_plausible_credit_list_is_kept(self):
         # The largest genuine single-issue list in the record is 126 names.
         crowd = ", ".join(f"person{i}" for i in range(126))
         history = self.history_for([f"Issue #2 by {crowd}: A real issue"])
-        self.assertEqual(len(history.names_by_year[2024]), 126)
+        self.assertEqual(len(history), 126)
 
     def test_dropping_a_ceremonial_commit_does_not_drop_its_people_elsewhere(self):
         crowd = ", ".join(f"person{i}" for i in range(analyze_module.CREDIT_LIST_LIMIT + 1))
@@ -588,7 +580,7 @@ class CeremonialCommitTest(unittest.TestCase):
             f"Issue #1 by {crowd}: Thank everyone",
             "Issue #2 by person5, person9: A real fix",
         ])
-        self.assertEqual(history.names_by_year[2024], {"person5", "person9"})
+        self.assertEqual({name for name, _ in history}, {"person5", "person9"})
 
 
 class ConcentrationTest(unittest.TestCase):
@@ -598,25 +590,19 @@ class ConcentrationTest(unittest.TestCase):
     """
 
     def test_half_of_credits_counts_the_smallest_group_reaching_half(self):
-        year = RUNNING_YEAR - 2
         # One person with 10 credits, then four with 1 each: 10 of 14 is already
         # past half, so the answer is 1, not 3.
-        history = synthetic_history({year: ["heavy"] * 10 + ["a", "b", "c", "d"]})
-        row = next(r for r in get_contributors_per_year(history, RUNNING_YEAR) if r["year"] == year)
-        self.assertEqual(row["halfOfCredits"], 1)
+        credits = [(name, "2025-06") for name in ["heavy"] * 10 + ["a", "b", "c", "d"]]
+        self.assertEqual(contributor_row(credits, "2025-12")["halfOfCredits"], 1)
 
     def test_evenly_shared_work_needs_half_the_people(self):
-        year = RUNNING_YEAR - 2
-        history = synthetic_history({year: ["a", "b", "c", "d"]})
-        row = next(r for r in get_contributors_per_year(history, RUNNING_YEAR) if r["year"] == year)
-        self.assertEqual(row["halfOfCredits"], 2)
+        credits = [(name, "2025-06") for name in ["a", "b", "c", "d"]]
+        self.assertEqual(contributor_row(credits, "2025-12")["halfOfCredits"], 2)
 
     def test_people_are_counted_by_how_many_credits_they_earned_that_year(self):
-        year = RUNNING_YEAR - 2
         # Credits from other years do not count towards this year's total.
-        history = synthetic_history({year - 1: ["heavy"] * 5, year: ["heavy"] * 3 + ["a", "b"]})
-        row = next(r for r in get_contributors_per_year(history, RUNNING_YEAR) if r["year"] == year)
-        self.assertEqual(row["peopleByCreditCount"], {"1": 2, "3": 1})
+        credits = [("heavy", "2024-06")] * 5 + [(name, "2025-06") for name in ["heavy"] * 3 + ["a", "b"]]
+        self.assertEqual(contributor_row(credits, "2025-12")["peopleByCreditCount"], {"1": 2, "3": 1})
 
 
 class StoredFieldsAreDrawnTest(unittest.TestCase):
@@ -657,10 +643,7 @@ class StoredFieldsAreDrawnTest(unittest.TestCase):
                 self.assertIndexHtmlDraws(row, field)
 
     def test_every_contributor_field_appears_in_index_html(self):
-        year = RUNNING_YEAR - 2
-        history = synthetic_history({year - 1: ["a"], year: ["a", "b"]})
-        row = next(r for r in get_contributors_per_year(history, RUNNING_YEAR) if r["year"] == year)
-        self.assertIndexHtmlDraws(row)
+        self.assertIndexHtmlDraws(contributor_row([("a", "2024-06"), ("a", "2025-06"), ("b", "2025-06")], "2025-12"))
 
     def test_every_page_performance_field_appears_in_index_html(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -704,10 +687,11 @@ class RefuseDegradedWriteTest(unittest.TestCase):
         self.data_file = Path(self.directory.name) / "data.json"
         self.good = {
             "monthlyCommits": [{"date": "2025-01"}, {"date": "2025-02"}],
-            "contributors": [{"year": 2024}, {"year": 2025}],
+            "yearlyCommits": [{"through": "2024-12"}, {"through": "2025-12"}],
+            "contributors": [{"through": "2024-12"}, {"through": "2025-12"}],
             "initiatives": [{"date": "2025-01"}, {"date": "2025-02"}],
             "pagePerformance": [{"date": "2025-04-26"}, {"date": "2025-05-09"}],
-            "securityAdvisories": [{"year": 2024}, {"year": 2025}],
+            "securityAdvisories": [{"through": "2024-12"}, {"through": "2025-12"}],
             "snapshots": [{"date": "2025-01"}, {"date": "2025-07"}],
             "sourceCodeAge": [{"year": 2024}, {"year": 2025}],
             "surfaceArea": {"hooks": {"hook_help": [[0, 1]]}},
@@ -881,9 +865,8 @@ class CreditsPerIssueTest(unittest.TestCase):
                 ("8.0.x", "2013-04-01", "Issue #10 followup by alice, bob: Fix it more"),
             ])
             history = analyze_module.collect_credit_history(repository)
-        self.assertEqual(history.names_by_year, {2011: {"erin"}, 2012: {"alice"}, 2013: {"bob"}, 2014: {"carol"}, 2015: {"dave"}})
-        self.assertEqual(sum(sum(counts.values()) for counts in history.credit_counts_by_year.values()), 5)
-        self.assertEqual(history.first_seen, {"alice": 2012, "bob": 2013, "carol": 2014, "dave": 2015, "erin": 2011})
+        self.assertEqual(sorted(history), [("alice", "2012-03"), ("bob", "2013-03"), ("carol", "2014-03"),
+                                           ("dave", "2015-03"), ("erin", "2011-03")])
 
 
 class MainLineTest(unittest.TestCase):

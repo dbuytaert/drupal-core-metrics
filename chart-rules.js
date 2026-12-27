@@ -47,6 +47,10 @@ const chartRules = {
         return monthlyCommits.slice(lastUntyped < 0 ? 0 : lastUntyped + 2).slice(-12);
     },
 
+    // The calendar year that twelve months ending in `through` make up, or null when they
+    // span two.
+    calendarYear: through => through.endsWith('-12') ? through.slice(0, 4) : null,
+
     // Commits per whole quarter, each dated by its first month, from monthly rows of
     // { date, group: count, ... }. A quarter still missing a month, the running one or one
     // the months enter or leave partway, is left out rather than drawn short.
@@ -135,10 +139,9 @@ const chartRules = {
     // Whether a dated point ('YYYY-MM') lies in a range whose bounds are 'YYYY-MM' or null.
     monthInRange: (date, start, end) => (!start || date >= start) && (!end || date <= end),
 
-    // Whether a calendar year lies wholly in a range. A year the range cuts through is left
-    // out, as commits per year leaves out a year with months missing, so every yearly
-    // chart starts and ends a range at the same year.
-    yearInRange: (year, start, end) => (!start || `${year}-01` >= start) && (!end || `${year}-12` <= end),
+    // Whether the twelve months ending in `through` lie wholly in a range. Bars the range
+    // cuts through are left out, so every yearly chart starts and ends at the same bar.
+    yearInRange: (through, start, end) => (!start || monthNumber(through) - 11 >= monthNumber(start)) && (!end || through <= end),
 };
 
 if (typeof module !== 'undefined') module.exports = chartRules;

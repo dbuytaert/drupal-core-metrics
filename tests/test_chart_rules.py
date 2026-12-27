@@ -202,8 +202,8 @@ class LabelRowsTest(unittest.TestCase):
 
 
 class RangeTest(unittest.TestCase):
-    """A time range keeps a dated point when its date is inside, and a calendar year only
-    when the whole year is, so yearly charts agree with commits per year."""
+    """A time range keeps a dated point when its date is inside, and a yearly bar only when
+    all twelve of its months are, so every yearly chart keeps the same bars."""
 
     def test_a_dated_point_is_in_range_when_its_month_is(self):
         self.assertTrue(rule("monthInRange", "2015-11", "2015-11", None))
@@ -211,12 +211,14 @@ class RangeTest(unittest.TestCase):
         self.assertFalse(rule("monthInRange", "2024-09", None, "2024-08"))
         self.assertTrue(rule("monthInRange", "2024-08", None, "2024-08"))
 
-    def test_a_year_is_in_range_only_when_all_of_it_is(self):
-        self.assertTrue(rule("yearInRange", 2011, "2011-01", None))
-        self.assertFalse(rule("yearInRange", 2015, "2015-11", None))
-        self.assertTrue(rule("yearInRange", 2016, "2015-11", None))
-        self.assertFalse(rule("yearInRange", 2024, None, "2024-08"))
-        self.assertTrue(rule("yearInRange", 2023, None, "2024-08"))
+    def test_a_yearly_bar_is_in_range_only_when_all_of_it_is(self):
+        self.assertTrue(rule("yearInRange", "2011-12", "2011-01", None))
+        self.assertFalse(rule("yearInRange", "2015-12", "2015-11", None))
+        self.assertTrue(rule("yearInRange", "2016-12", "2015-11", None))
+        self.assertFalse(rule("yearInRange", "2024-12", None, "2024-08"))
+        self.assertTrue(rule("yearInRange", "2023-12", None, "2024-08"))
+        self.assertTrue(rule("yearInRange", "2025-07", "2024-08", None))
+        self.assertFalse(rule("yearInRange", "2025-06", "2024-08", None))
 
 
 if __name__ == "__main__":

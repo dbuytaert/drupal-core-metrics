@@ -188,8 +188,8 @@ ADVISORY = re.compile(r"SA-CORE-(\d{4})-(\d+)")
 # Advisory identifiers are keyed on (year, number) as integers: early subjects
 # zero-pad inconsistently, and SA-CORE-2009-03 is the same advisory as
 # SA-CORE-2009-003. Keying on the raw string counted 2009 and 2010 twice.
-def get_security_advisories(drupal_dir: Path, running_year: int) -> list[dict]:
-    """SA-CORE advisories *named in a core commit subject*, per year, the running year so far.
+def get_security_advisories(drupal_dir: Path, running_month: str) -> list[dict]:
+    """SA-CORE advisories *named in a core commit subject*, per year.
 
     This is a floor, not the published total: a fix can land without naming its
     advisory, which loses 2 of 2013's 3 and 2 of 2014's 6. Three richer sources
@@ -206,22 +206,27 @@ def get_security_advisories(drupal_dir: Path, running_year: int) -> list[dict]:
     So the count stays a floor and the chart says so, which is honest and needs
     no network. The dashboard subtitle carries the same caveat.
     """
-    subjects = git(drupal_dir, "log", *ALL_HISTORY, "-E", "--grep=SA-CORE-[0-9]", "--pretty=%s")
-    return advisories_by_year(subjects, running_year)
+    log = git(drupal_dir, "log", *ALL_HISTORY, "-E", "--grep=SA-CORE-[0-9]", "--pretty=%ct%x1f%s")
+    commits = [line.split("\x1f", 1) for line in log.splitlines()]
+    return advisories_per_year([(utc_day(int(timestamp))[:7], subject) for timestamp, subject in commits], running_month)
 
 
-def advisories_by_year(subjects: str, running_year: int) -> list[dict]:
-    """Distinct advisories per year, from commit subjects, the running year included so far.
-    A count can only grow as its year goes on, so the year so far understates nothing it
-    claims, and the chart marks it as still counting. Every year from the first
-    advisory on is stored, zeros included, as the monthly series store their empty
-    months: a year left out draws no bar at all, which reads as missing data rather
-    than as a quiet year."""
-    advisories = {(int(year), int(number)) for year, number in ADVISORY.findall(subjects)}
-    counts = collections.Counter(year for year, _ in advisories if year <= running_year)
-    if not counts:
+def advisories_per_year(commits: list[tuple[str, str]], running_month: str) -> list[dict]:
+    """Distinct advisories per year, from (month, subject) commits, each in the month its
+    first commit landed. That month is in the year the advisory's identifier names for every
+    advisory in core's history, and unlike the identifier it also places an advisory in the
+    twelve months the last bar covers. Every year from the first advisory on is stored, zeros
+    included, as the monthly series store their empty months: a year left out draws no bar
+    at all, which reads as missing data rather than as a quiet year."""
+    landed: dict[tuple[int, int], str] = {}
+    for month, subject in commits:
+        for year, number in ADVISORY.findall(subject):
+            advisory = int(year), int(number)
+            landed[advisory] = min(month, landed.get(advisory, month))
+    if not landed:
         return []
-    return [{"year": year, "count": counts[year]} for year in range(min(counts), running_year + 1)]
+    return [{"through": through, "count": sum(in_year(month, through) for month in landed.values())}
+            for through in year_ends(int(min(landed.values())[:4]), running_month)]
 
 
 # The metrics the Performance charts draw, as core's performance tests pin them for Umami's
@@ -565,21 +570,10 @@ def extract_credits(subject: str, message: str) -> list[str]:
     return names
 
 
-class CreditHistory(NamedTuple):
-    """Everything one walk of the credit history yields.
-
-    Read fields by name rather than unpacking, so adding a field never means
-    changing every call site.
-    """
-    names_by_year: dict
-    credit_counts_by_year: dict
-    first_seen: dict
-
-
-def collect_credit_history(drupal_dir: Path) -> CreditHistory:
-    """The credit record of every published history, shared by every credit-based metric,
-    counted the way drupal.org counts credit: a person once per issue, in the year of the
-    first commit that credits them.
+def collect_credit_history(drupal_dir: Path) -> list[tuple[str, str]]:
+    """Every credit of every published history as (name, month), counted the way drupal.org
+    counts credit: a person once per issue, in the month of the first commit that credits
+    them.
 
     Every branch and tag, because core maintained each major version on its own branch
     (6.x and 7.x until their end of life) and HEAD never reaches those commits. Once per
@@ -590,7 +584,7 @@ def collect_credit_history(drupal_dir: Path) -> CreditHistory:
     core's history does. Dated by committer time, when the change landed.
     """
     stdout = git(drupal_dir, "log", *ALL_HISTORY, "--pretty=format:%x1e%ct%x1f%B")
-    first_credit: dict[tuple, int] = {}
+    first_credit: dict[tuple, str] = {}
     for record in stdout.split("\x1e")[1:]:
         timestamp, message = record.split("\x1f", 1)
         subject = message.split("\n", 1)[0]
@@ -599,18 +593,11 @@ def collect_credit_history(drupal_dir: Path) -> CreditHistory:
         if not names or len(names) > CREDIT_LIST_LIMIT or not issue:
             continue
         key = issue.group(1) or (issue.group(2), int(issue.group(3)))
-        year = int(utc_day(int(timestamp))[:4])
+        month = utc_day(int(timestamp))[:7]
         for name in set(names):
-            first_credit[key, name] = min(year, first_credit.get((key, name), year))
+            first_credit[key, name] = min(month, first_credit.get((key, name), month))
 
-    names_by_year: dict[int, set] = {}
-    credit_counts_by_year: dict[int, collections.Counter] = {}
-    first_seen: dict[str, int] = {}
-    for (_, name), year in first_credit.items():
-        names_by_year.setdefault(year, set()).add(name)
-        credit_counts_by_year.setdefault(year, collections.Counter())[name] += 1
-        first_seen[name] = min(year, first_seen.get(name, year))
-    return CreditHistory(names_by_year, credit_counts_by_year, first_seen)
+    return [(name, month) for (_, name), month in first_credit.items()]
 
 
 def half_of_credits_size(credits: collections.Counter) -> int:
@@ -628,16 +615,16 @@ def half_of_credits_size(credits: collections.Counter) -> int:
     return 0
 
 
-def get_contributors_per_year(credit_history: CreditHistory, running_year: int) -> list[dict]:
+def get_contributors_per_year(credits: list[tuple[str, str]], running_month: str) -> list[dict]:
     """Distinct credited contributors per year, from CONTRIBUTORS_SINCE onward.
 
-    Returns [{year, peopleCredited, firstTimeCredited, halfOfCredits, creditsByFirstYear,
-    peopleByCreditCount}]: how many distinct people were credited; how many of them
-    were credited for the first time ever; how concentrated the year's credits were;
-    creditsByFirstYear: the year's credits grouped by the year each credited
-    person was first credited; and peopleByCreditCount: how many people earned
-    each number of credits that year. Every field feeds a chart - the model carries
-    nothing that is not drawn.
+    Returns [{through, peopleCredited, firstTimeCredited, halfOfCredits, creditsByFirstYear,
+    peopleByCreditCount}]: the month the year ends in (see year_ends); how many distinct
+    people were credited; how many of them were credited for the first time ever; how
+    concentrated the year's credits were; creditsByFirstYear: the year's credits grouped by
+    the calendar year each credited person was first credited; and peopleByCreditCount: how
+    many people earned each number of credits that year. Every field feeds a chart - the
+    model carries nothing that is not drawn.
 
     creditsByFirstYear and peopleByCreditCount mirror sourceCodeAge's lastTouched:
     storage per exact value, banding left to the chart, so rebanding never needs a
@@ -645,33 +632,30 @@ def get_contributors_per_year(credit_history: CreditHistory, running_year: int) 
 
     Credits only: uncredited commits are not counted (measured effect: under 3%
     in the worst year, since their authors are committers credited elsewhere in
-    the same period). Only complete years are emitted - a partial year reads as
-    a collapse. First credits from before 2010 are real but can lag a veteran's actual start,
-    which is why the dashboard groups them into one "before 2010" band.
+    the same period). First credits from before 2010 are real but can lag a veteran's actual
+    start, which is why the dashboard groups them into one "before 2010" band.
     """
-    names_by_year = credit_history.names_by_year
-    credit_counts_by_year = credit_history.credit_counts_by_year
-    first_seen = credit_history.first_seen
+    first_seen: dict[str, str] = {}
+    for name, month in credits:
+        first_seen[name] = min(month, first_seen.get(name, month))
 
     series = []
-    for year in sorted(names_by_year):
-        if year < CONTRIBUTORS_SINCE or year >= running_year:
-            continue
-        first_timers = {name for name in names_by_year[year] if first_seen[name] == year}
+    for through in year_ends(CONTRIBUTORS_SINCE, running_month):
+        credit_counts = collections.Counter(name for name, month in credits if in_year(month, through))
 
         # Every credit of the year, grouped by when the credited person was first
         # credited, so each generation's share of the work needs no top-N cutoff.
         credits_by_first_year = collections.Counter()
-        for name, count in credit_counts_by_year[year].items():
-            credits_by_first_year[first_seen[name]] += count
+        for name, count in credit_counts.items():
+            credits_by_first_year[first_seen[name][:4]] += count
 
         series.append({
-            "year": year,
-            "peopleCredited": len(names_by_year[year]),
-            "firstTimeCredited": len(first_timers),
-            "halfOfCredits": half_of_credits_size(credit_counts_by_year[year]),
-            "creditsByFirstYear": {str(first_year): count for first_year, count in sorted(credits_by_first_year.items())},
-            "peopleByCreditCount": {str(credits): people for credits, people in sorted(collections.Counter(credit_counts_by_year[year].values()).items())},
+            "through": through,
+            "peopleCredited": len(credit_counts),
+            "firstTimeCredited": sum(in_year(first_seen[name], through) for name in credit_counts),
+            "halfOfCredits": half_of_credits_size(credit_counts),
+            "creditsByFirstYear": dict(sorted(credits_by_first_year.items())),
+            "peopleByCreditCount": {str(count): people for count, people in sorted(collections.Counter(credit_counts.values()).items())},
         })
     return series
 
@@ -680,16 +664,28 @@ def finished_months(first: str, running_month: str) -> list[str]:
     """Every month from `first` up to, not including, running_month (the month the run
     happens in), as 'YYYY-MM': the months of every monthly series. A month without
     commits is a zero rather than missing, and the running month is left out, because
-    drawn it reads as a drop. Charts that roll months into years count on both: commits
-    per year took any year with twelve months present as complete, so each December it
-    drew the running year as finished. The running month is passed in, not read from the
-    clock, so the whole run agrees on it and a test can set it."""
+    drawn it reads as a drop. The running month is passed in, not read from the clock, so
+    the whole run agrees on it and a test can set it."""
     months = []
     year, month = int(first[:4]), int(first[5:7])
     while f"{year:04d}-{month:02d}" < running_month:
         months.append(f"{year:04d}-{month:02d}")
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
     return months
+
+
+def year_ends(first_year: int, running_month: str) -> list[str]:
+    """The month each bar of a yearly chart ends in: every December, then the last finished
+    month. Every bar covers twelve finished months, so the newest compares with the others
+    in any month of the year. Cut at the end of June, a calendar year had up to half of its people
+    still to come and gave the top 1% up to a third too small a share."""
+    months = finished_months(f"{first_year}-01", running_month)
+    return [month for month in months if month.endswith("-12") or month == months[-1]]
+
+
+def in_year(month: str, through: str) -> bool:
+    """Whether a month is one of the twelve ending in `through`."""
+    return f"{int(through[:4]) - 1}{through[4:]}" < month <= through
 
 
 def get_commits_per_month(landed: list[LandedCommit], running_month: str) -> list[dict]:
@@ -704,6 +700,17 @@ def get_commits_per_month(landed: list[LandedCommit], running_month: str) -> lis
         if commit.month in month_counts:
             month_counts[commit.month][classify_commit(commit.subject)] += 1
     return [{"date": month, **counts} for month, counts in month_counts.items()]
+
+
+def get_commits_per_year(monthly_commits: list[dict], running_month: str) -> list[dict]:
+    """Commits per year as [{through, commits}], from the monthly rows. A first year the
+    history enters partway is left out, because beside whole years it reads as a quiet one."""
+    years = []
+    for through in year_ends(int(monthly_commits[0]["date"][:4]), running_month):
+        months = [month for month in monthly_commits if in_year(month["date"], through)]
+        if len(months) == 12:
+            years.append({"through": through, "commits": sum(count for month in months for field, count in month.items() if field != "date")})
+    return years
 
 
 def plan_snapshots(landed: list[LandedCommit], head: str, now: datetime) -> list[tuple[str, str, bool]]:
@@ -787,7 +794,7 @@ def separate_surface_area(snapshots: list[dict]) -> tuple[list[dict], dict]:
 # Every one of these series is append-only: it covers completed months, years,
 # snapshots, or change points, so a regeneration can add entries but never
 # legitimately lose them.
-APPEND_ONLY_SERIES = ("monthlyCommits", "contributors", "initiatives", "pagePerformance",
+APPEND_ONLY_SERIES = ("monthlyCommits", "yearlyCommits", "contributors", "initiatives", "pagePerformance",
                       "securityAdvisories", "snapshots", "sourceCodeAge")
 
 
@@ -850,7 +857,7 @@ def main():
 
     # UTC, like every other clock read in this file: a local-time "now" near a month boundary
     # disagrees with the UTC one used for the initiative series and generatedAt. One clock for
-    # the whole run: the running month and year every series leaves out.
+    # the whole run: the running month every series leaves out.
     now = datetime.now(timezone.utc)
     running_month = now.strftime("%Y-%m")
     landed = landed_commits(drupal_dir)
@@ -858,12 +865,11 @@ def main():
     snapshots, sourceCodeAge = analyze_snapshots(drupal_dir, planned)
     log_info(f"Dated source code age across {len(sourceCodeAge)} years")
 
-    # Commits per month (the dashboard rolls these up to years; no yearly series stored).
     monthlyCommits = get_commits_per_month(landed, running_month)
+    yearlyCommits = get_commits_per_year(monthlyCommits, running_month)
     log_info(f"Counted commits across {len(monthlyCommits)} months")
 
-    credit_history = collect_credit_history(drupal_dir)
-    contributors = get_contributors_per_year(credit_history, now.year)
+    contributors = get_contributors_per_year(collect_credit_history(drupal_dir), running_month)
     log_info(f"Counted contributors across {len(contributors)} years")
 
     if not setup_strategic_repos(repos_dir):
@@ -876,7 +882,7 @@ def main():
              + (f", {initiatives[0]['date']} to {initiatives[-1]['date']}"
                 if initiatives else ""))
 
-    securityAdvisories = get_security_advisories(drupal_dir, now.year)
+    securityAdvisories = get_security_advisories(drupal_dir, running_month)
     log_info(f"Found security advisories across {len(securityAdvisories)} years")
 
     pagePerformance = get_page_performance(drupal_dir)
@@ -888,6 +894,7 @@ def main():
     data = {
         "generatedAt": now.isoformat(),
         "monthlyCommits": monthlyCommits,
+        "yearlyCommits": yearlyCommits,
         "contributors": contributors,
         "securityAdvisories": securityAdvisories,
         "initiatives": initiatives,
