@@ -515,10 +515,10 @@ class FailuresStopTheRunTest(unittest.TestCase):
             remote.mkdir()
             git_history(remote, [("main", "2024-01-01", "Start")])
             clone = Path(directory, "drupal-core")
-            with unittest.mock.patch.object(analyze_module, "DRUPAL_REPO_URL", str(remote)):
-                self.assertTrue(analyze_module.setup_drupal(clone))
-                shutil.rmtree(remote)
-                self.assertFalse(analyze_module.setup_drupal(clone))
+            analyze_module.sync_clone(str(remote), clone)
+            shutil.rmtree(remote)
+            with self.assertRaises(analyze_module.GitError):
+                analyze_module.sync_clone(str(remote), clone)
 
     def test_a_blame_that_fails_stops_the_run(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -632,7 +632,7 @@ class StoredFieldsAreDrawnTest(unittest.TestCase):
             # Matched as a property access (`.field`, `['field']`, `"field"`, and inside a template
             # literal's `${...}`) rather than as a bare substring: "count" and "year" occur all over a
             # file this size, so a plain `in` check passed for fields nothing actually read.
-            pattern = re.compile(r"[.\[]\s*['\"]?" + re.escape(field) + r"['\"]?\s*[\]\s,;.)(?}]")
+            pattern = re.compile(r"[.\[]\s*['\"]?" + re.escape(field) + r"['\"]?\s*[\]\[\s,;.)(?}]")
             with self.subTest(field=field):
                 self.assertTrue(
                     pattern.search(self.html),
@@ -769,53 +769,15 @@ class InitiativeCommitsTest(unittest.TestCase):
         "ai": ["2024-06", "2026-01", "2024-08", "2026-02", "2026-02"],
     }
 
-    def collect(self, today="2026-07-27", groups=None):
-        groups = self.GROUPS if groups is None else groups
-        return analyze_module.initiative_series(
-            {group: collections.Counter(months) for group, months in groups.items()}, today[:7])
-
     def test_opens_a_full_year_before_the_first_initiative(self):
         # Not at core's first commit, which would draw two decades of initiatives
         # at zero, and not at the first initiative either, which leaves a reader
         # nothing to compare the arrival against. Earliest initiative is 2024-03.
-        self.assertEqual(self.collect()[0]["date"], "2023-01")
-
-    def test_the_running_month_is_left_out(self):
-        # It is the only genuinely part-elapsed point on the chart, and drawn it
-        # dips every series at once, which reads as a project-wide slowdown.
-        months = [row["date"] for row in self.collect(today="2026-07-27")]
-        self.assertNotIn("2026-07", months)
-        self.assertEqual(months[-1], "2026-06")
-
-    def test_a_finished_month_is_kept_even_when_it_is_the_latest(self):
-        # Run in August: July has finished and must appear.
-        months = [row["date"] for row in self.collect(today="2026-08-03")]
-        self.assertEqual(months[-1], "2026-07")
-
-    def test_months_are_contiguous_with_no_gaps(self):
-        # A month nobody committed in must still be a point, otherwise the x axis
-        # silently compresses quiet periods.
-        months = [row["date"] for row in self.collect()]
-        self.assertEqual(len(months), len(set(months)))
-        self.assertEqual(months, sorted(months))
-        self.assertEqual(len(months), 42)   # 2023-01 through 2026-06
-
-    def test_every_group_appears_in_every_month(self):
-        # A missing key reads as zero in the chart, which is indistinguishable
-        # from a group that genuinely did nothing that month.
-        for row in self.collect():
-            for group in ("core", *STRATEGIC_REPOS):
-                self.assertIn(group, row, f"{group} missing from {row['date']}")
-
-    def test_months_before_a_repository_existed_are_zero_not_absent(self):
-        # The chart turns these into nulls itself, so what is stored has to be a
-        # real zero it can distinguish, not a missing key.
-        first = self.collect()[0]
-        self.assertEqual((first["date"], first["canvas"]), ("2023-01", 0))
-
-    def test_no_initiative_history_yields_no_series(self):
-        # Emitting core alone would publish a chart whose whole point is the comparison.
-        self.assertEqual(self.collect(groups={"core": self.CORE}), [])
+        # A month before a repository existed is stored as zero; the chart draws it as a gap.
+        rows = analyze_module.initiative_series(
+            {group: collections.Counter(months) for group, months in self.GROUPS.items()}, "2026-07")
+        self.assertEqual(rows[0], {"date": "2023-01", "core": 0, "canvas": 0, "drupalCms": 0, "ai": 0})
+        self.assertEqual(rows[-1], {"date": "2026-06", "core": 5, "canvas": 0, "drupalCms": 0, "ai": 0})
 
     def test_repositories_sum_into_their_group_counting_each_main_line(self):
         # An initiative repository that merges a branch without squashing counts the

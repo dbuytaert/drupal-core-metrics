@@ -94,18 +94,6 @@ def sync_clone(url: str, target: Path, *clone_options: str) -> None:
         git(target, "symbolic-ref", "HEAD", remote_head.split()[1])
 
 
-def setup_drupal(drupal_dir: Path) -> bool:
-    """Clone or update Drupal core. A failed update stops the run: carrying on with the
-    old clone published stale data stamped with today's date."""
-    log_info("Updating Drupal core..." if drupal_dir.exists() else "Cloning Drupal core...")
-    try:
-        sync_clone(DRUPAL_REPO_URL, drupal_dir)
-    except GitError as error:
-        log_error(f"Could not update Drupal core ({error}); nothing was written. Run again.")
-        return False
-    return True
-
-
 # The message git writes when a committer pulls a branch into their own copy of it before
 # pushing: "Merge branch '8.x' of git.drupal.org:project/drupal into 8.x". When the branch
 # pulled into is the default branch, git leaves out " into <branch>".
@@ -172,10 +160,9 @@ def landed_commits(repository: Path, *paths: str) -> list[LandedCommit]:
 
 def snapshot_commit(landed: list[LandedCommit], target_date: str) -> Optional[str]:
     """The commit core stood at by the end of target_date in UTC: the latest change landed
-    by then, or None before the first."""
+    by then, or None before the first. `landed` is newest first."""
     end_of_day = datetime.strptime(target_date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() + 86399
-    candidates = [commit for commit in landed if commit.timestamp <= end_of_day]
-    return max(candidates, key=lambda commit: commit.timestamp).sha if candidates else None
+    return next((commit.sha for commit in landed if commit.timestamp <= end_of_day), None)
 
 
 # Every published history: branches, and tags, which reach release commits no branch
@@ -203,8 +190,7 @@ def get_security_advisories(drupal_dir: Path, running_month: str) -> list[dict]:
     canonical id back out of each page title distinguishes them, at 25 page
     fetches per year against someone else's server on a daily cron.
 
-    So the count stays a floor and the chart says so, which is honest and needs
-    no network. The dashboard subtitle carries the same caveat.
+    So the count stays a floor, which needs no network.
     """
     log = git(drupal_dir, "log", *ALL_HISTORY, "-E", "--grep=SA-CORE-[0-9]", "--pretty=%ct%x1f%s")
     commits = [line.split("\x1f", 1) for line in log.splitlines()]
@@ -383,22 +369,18 @@ STRATEGIC_REPOS = {
 STRATEGIC_REPO_URL = "https://git.drupalcode.org/project/{name}.git"
 
 
-def setup_strategic_repos(repos_dir: Path) -> bool:
+def sync_strategic_repos(repos_dir: Path) -> None:
     """Clone or update the pinned initiative repositories.
 
     Blobless (--filter=tree:0) because only `git log` runs against them, which
     reads commit objects alone; core stays a full clone because its source-age
-    blame needs trees. All-or-nothing on purpose: a partial set silently lowers
+    blame needs trees. One that fails stops the run: a partial set silently lowers
     every initiative count, which is indistinguishable from work slowing down.
     """
     repos_dir.mkdir(exist_ok=True)
-    for name in [name for names in STRATEGIC_REPOS.values() for name in names]:
-        try:
+    for names in STRATEGIC_REPOS.values():
+        for name in names:
             sync_clone(STRATEGIC_REPO_URL.format(name=name), repos_dir / f"{name}.git", "--filter=tree:0")
-        except GitError as error:
-            log_error(f"Could not obtain {name}: {error}")
-            return False
-    return True
 
 
 def get_initiative_commits(core_landed: list[LandedCommit], repos_dir: Path, running_month: str) -> list[dict]:
@@ -439,10 +421,8 @@ def initiative_series(commits_by_group: dict[str, collections.Counter], running_
     a baseline rather than at the very first tick, where a reader has nothing to
     compare the arrival with.
     """
-    initiative_months = [min(counter) for group, counter in commits_by_group.items() if group != "core" and counter]
-    if not initiative_months:
-        return []
-    start = f"{int(min(initiative_months)[:4]) - 1}-01"
+    first_initiative = min(month for group, counter in commits_by_group.items() if group != "core" for month in counter)
+    start = f"{int(first_initiative[:4]) - 1}-01"
     return [{"date": month, **{group: counter.get(month, 0) for group, counter in commits_by_group.items()}}
             for month in finished_months(start, running_month)]
 
@@ -471,8 +451,7 @@ def date_code_lines(drupal_dir: Path, commit: str, code_lines: dict[str, list[in
         return collections.Counter(year_of_line[number] for number in numbers if number in year_of_line)
 
     years = collections.Counter()
-    # The source-code-age blame fan-out is the pipeline's only parallel work and most of a run's
-    # time. One worker per core; `nice` keeps a local run from taking the machine over.
+    # Most of a run's time. One worker per core, so start a local run with `nice`.
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
         for per_file in executor.map(years_of, code_lines.items()):
             years.update(per_file)
@@ -580,8 +559,8 @@ def collect_credit_history(drupal_dir: Path) -> list[tuple[str, str]]:
     issue, because one issue reaches several commits: a follow-up, a backport, a
     cherry-pick to a release branch, a revert. An issue is its number, else its security
     advisory (zero-padding varies, so the number is compared as an integer); a credited
-    commit naming neither is not tied to an issue and is not counted, which no commit in
-    core's history does. Dated by committer time, when the change landed.
+    commit naming neither is not tied to an issue and is not counted. Dated by committer
+    time, when the change landed.
     """
     stdout = git(drupal_dir, "log", *ALL_HISTORY, "--pretty=format:%x1e%ct%x1f%B")
     first_credit: dict[tuple, str] = {}
@@ -851,9 +830,9 @@ def main():
     log_info("Starting Drupal Core metrics collection")
     repos_dir = project_dir / "ecosystem-repos"
 
-    # Setup Drupal
-    if not setup_drupal(drupal_dir):
-        sys.exit(1)
+    # A failed update stops the run: carrying on with the old clone published stale data
+    # stamped with today's date.
+    sync_clone(DRUPAL_REPO_URL, drupal_dir)
 
     # UTC, like every other clock read in this file: a local-time "now" near a month boundary
     # disagrees with the UTC one used for the initiative series and generatedAt. One clock for
@@ -872,15 +851,9 @@ def main():
     contributors = get_contributors_per_year(collect_credit_history(drupal_dir), running_month)
     log_info(f"Counted contributors across {len(contributors)} years")
 
-    if not setup_strategic_repos(repos_dir):
-        log_error("Could not obtain every pinned initiative repository. Counting a "
-                  "partial set would lower each initiative's commits for reasons "
-                  "unrelated to the work, so this run stops.")
-        sys.exit(1)
+    sync_strategic_repos(repos_dir)
     initiatives = get_initiative_commits(landed, repos_dir, running_month)
-    log_info(f"Counted initiative commits across {len(initiatives)} months"
-             + (f", {initiatives[0]['date']} to {initiatives[-1]['date']}"
-                if initiatives else ""))
+    log_info(f"Counted initiative commits across {len(initiatives)} months")
 
     securityAdvisories = get_security_advisories(drupal_dir, running_month)
     log_info(f"Found security advisories across {len(securityAdvisories)} years")

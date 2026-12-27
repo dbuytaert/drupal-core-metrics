@@ -159,6 +159,8 @@
 
         // The font of labels drawn on the chart itself, next to the lines they name.
         const LABEL_FONT = '600 12px -apple-system, sans-serif';
+        const LABEL_GAP = 14;
+        const MARKER_LINE = 'rgba(71, 85, 105, 0.55)';
 
         // Hovering a legend entry pales every other layer, so which area an entry
         // names can be checked by looking instead of by comparing shades.
@@ -204,7 +206,6 @@
             { major: 10, date: '2022-12' },
             { major: 11, date: '2024-08' },
         ];
-
 
 
         // Reference annotations, so drawn over the data: under filled areas the lines and
@@ -254,7 +255,7 @@
                 context.rect(left, top, right - left, bottom - top);
                 context.clip();
                 markers.forEach((marker, index) => {
-                    context.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+                    context.strokeStyle = MARKER_LINE;
                     context.lineWidth = 1;
                     context.setLineDash([4, 4]);
                     context.beginPath();
@@ -304,6 +305,9 @@
         // Helvetica Neue in #666, read softer than the text around every chart.
         Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
         Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim();
+        Chart.defaults.maintainAspectRatio = false;
+        Chart.defaults.scale.grid.color = '#e2e8f0';
+        Chart.defaults.plugins.tooltip.padding = 12;
 
         // WCAG relative luminance of a #rrggbb color.
         const luminanceOf = color => {
@@ -360,8 +364,6 @@
         // of series and whether they are stacked.
         function baseChartOptions({ legend, stacked, x, y, yTitle, tooltip }) {
             return {
-                responsive: true,
-                maintainAspectRatio: false,
                 interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     // Stacked charts list the top layer first, the order the eye reads them, in
@@ -369,7 +371,7 @@
                     legend: { display: legend, position: 'top', reverse: stacked,
                               labels: { ...(stacked ? SQUARE_LEGEND_LABELS : { usePointStyle: true }), padding: 15 },
                               ...(stacked ? HIGHLIGHT_LAYER_ON_LEGEND_HOVER : {}) },
-                    tooltip: { backgroundColor: 'rgba(0, 0, 0, 0.8)', padding: 12,
+                    tooltip: {
                                ...(stacked ? {
                                    itemSort: (first, second) => second.datasetIndex - first.datasetIndex,
                                    // Layers holding nothing are left out, unless none holds anything.
@@ -379,7 +381,7 @@
                 },
                 scales: {
                     x: { stacked, grid: { display: false }, ...x },
-                    y: { stacked, min: 0, grid: { color: '#e2e8f0' }, title: { display: true, text: yTitle }, ...y },
+                    y: { stacked, min: 0, title: { display: true, text: yTitle }, ...y },
                 },
             };
         }
@@ -482,8 +484,7 @@
                     if (rolling.length) {
                         const [{ left, width }] = rolling;
                         const top = Math.min(...rolling.map(segment => segment.top));
-                        // The release markers' line.
-                        context.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+                        context.strokeStyle = MARKER_LINE;
                         context.lineWidth = 1;
                         context.setLineDash([4, 4]);
                         context.strokeRect(left, top, width, chartArea.bottom - top);
@@ -680,97 +681,62 @@
             });
         }
 
+        // A choice of snapshot for a card that shows one at a time, newest first.
+        const snapshotPicker = snapshots => `Snapshot: <select>${snapshots.toReversed()
+            .map(({ date }, index) => `<option value="${date}">${date}${index === 0 ? ' (current)' : ''}</option>`).join('')}</select>`;
+
+        // Shows the newest snapshot, then whichever is picked.
+        const onSnapshotPicked = (section, snapshots, show) => {
+            const select = section.querySelector('select');
+            const showPicked = () => show(snapshots.find(({ date }) => date === select.value));
+            select.addEventListener('change', showPicked);
+            showPicked();
+        };
+
         function renderHotspots(container, snapshots) {
-            const snapshotsWithHotspots = snapshots.filter(s => s.hotspots?.functions?.length);
-            if (!snapshotsWithHotspots.length) return;
+            const INITIALLY_SHOWN = 10;
+            const table = (kind, heading) => `
+                <div class="table-scroll">
+                    <table class="hotspots-table">
+                        <thead><tr><th>#</th><th>${heading}</th><th>Cognitive</th><th>Cyclomatic</th><th>Anti-patterns</th></tr></thead>
+                        <tbody id="${kind}-tbody"></tbody>
+                    </table>
+                </div>
+                <button id="toggle-${kind}" class="toggle-button"></button>`;
+            const section = createCard(container, {
+                title: 'Complexity hotspots',
+                subtitle: 'Ranked by <a href="https://www.sonarsource.com/resources/cognitive-complexity/">cognitive complexity</a>, which scores how hard a function is to read and weighs nesting most. Cyclomatic complexity counts branches and is shown next to it. A high cyclomatic score with a low cognitive one is usually a big switch: many branches, easy to read. The reverse is deeply nested code. PHP production code only; excludes tests and vendor dependencies.',
+                details: `<p class="section-subtitle">${snapshotPicker(snapshots)}</p>`,
+                chart: table('classes', 'Class') + table('functions', 'Function'),
+            });
 
-            const sortedSnapshots = [...snapshotsWithHotspots].sort((a, b) => b.date.localeCompare(a.date));
-            let currentSnapshot = sortedSnapshots[0];
-            const initialShow = 10;
-            const expanded = { classes: false, functions: false };
-
-            // encodeURI on the path, then escaped for the attribute. The same value
-            // was already escaped for `title` and the link text; the href was the
-            // one place it went in raw.
-            const gitlabUrl = file => file
-                ? escapeHtml(`https://git.drupalcode.org/project/drupal/-/blob/HEAD/core/${encodeURI(file)}`)
-                : '#';
-            const nameCell = item => `<td><a href="${gitlabUrl(item.file)}" title="${escapeHtml(item.file)}">${escapeHtml(item.name)}</a></td>`;
-
-            // Both lists arrive pre-ranked by cognitive complexity, so the ranking
+            // Both lists arrive ranked by cognitive complexity, so the ranking
             // itself surfaces the hardest-to-read; no per-cell risk colors, since a
             // class's score is a sum across its methods and would not compare against
             // per-function thresholds anyway. Cyclomatic complexity rides alongside so
             // the divergence is visible: a high cyclomatic score with a low cognitive one
             // is flat, branch-heavy code that reads easily; the reverse is nested code.
-            const hotspotRow = (item, index) => `
+            const row = (item, index) => `
                 <tr>
                     <td>${index + 1}</td>
-                    ${nameCell(item)}
-                    <td>${item.cognitive ?? ''}</td>
+                    <td><a href="${escapeHtml(`https://git.drupalcode.org/project/drupal/-/blob/HEAD/core/${encodeURI(item.file)}`)}" title="${escapeHtml(item.file)}">${escapeHtml(item.name)}</a></td>
+                    <td>${item.cognitive}</td>
                     <td>${item.cyclomatic}</td>
                     <td>${item.antipatterns}</td>
                 </tr>`;
 
-            const tables = {
-                classes: { data: () => currentSnapshot.hotspots?.classes || [], row: hotspotRow },
-                functions: { data: () => currentSnapshot.hotspots?.functions || [], row: hotspotRow }
-            };
-
-            // The generator ships each list pre-ranked by cognitive complexity (top 50), so no client-side sort.
-            const renderTable = kind => {
-                const rows = tables[kind].data();
-                const showCount = expanded[kind] ? rows.length : Math.min(initialShow, rows.length);
-                section.querySelector(`#${kind}-tbody`).innerHTML = rows.slice(0, showCount).map(tables[kind].row).join('');
-                const toggle = section.querySelector(`#toggle-${kind}`);
-                toggle.textContent = expanded[kind] ? 'Show fewer' : `Show all ${rows.length}`;
-                toggle.style.display = rows.length > initialShow ? 'inline-block' : 'none';
-            };
-
-            const renderAll = () => {
-                renderTable('classes');
-                renderTable('functions');
-            };
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `
-                <h2>Complexity hotspots</h2>
-                <p class="section-subtitle">Ranked by <a href="https://www.sonarsource.com/resources/cognitive-complexity/">cognitive complexity</a>, which scores how hard a function is to read and weighs nesting most. Cyclomatic complexity counts branches and is shown next to it. A high cyclomatic score with a low cognitive one is usually a big switch: many branches, easy to read. The reverse is deeply nested code. PHP production code only; excludes tests and vendor dependencies.</p>
-                <p class="section-subtitle">
-                    Snapshot:
-                    <select id="hotspots-snapshot-select">
-                        ${sortedSnapshots.map((s, i) => `<option value="${escapeHtml(s.date)}">${escapeHtml(s.date)}${i === 0 ? ' (current)' : ''}</option>`).join('')}
-                    </select>
-                </p>
-                <div class="table-scroll">
-                    <table class="hotspots-table">
-                        <thead><tr><th>#</th><th>Class</th><th>Cognitive</th><th>Cyclomatic</th><th>Anti-patterns</th></tr></thead>
-                        <tbody id="classes-tbody"></tbody>
-                    </table>
-                </div>
-                <button id="toggle-classes" class="toggle-button">Show all</button>
-                <div class="table-scroll">
-                    <table class="hotspots-table">
-                        <thead><tr><th>#</th><th>Function</th><th>Cognitive</th><th>Cyclomatic</th><th>Anti-patterns</th></tr></thead>
-                        <tbody id="functions-tbody"></tbody>
-                    </table>
-                </div>
-                <button id="toggle-functions" class="toggle-button">Show all</button>
-            `;
-            container.appendChild(section);
-
-            section.querySelector('#hotspots-snapshot-select').addEventListener('change', e => {
-                currentSnapshot = sortedSnapshots.find(s => s.date === e.target.value);
-                expanded.classes = false;
-                expanded.functions = false;
-                renderAll();
+            onSnapshotPicked(section, snapshots, ({ hotspots }) => {
+                for (const [kind, items] of [['classes', hotspots.classes], ['functions', hotspots.functions]]) {
+                    const toggle = section.querySelector(`#toggle-${kind}`);
+                    const show = expanded => {
+                        section.querySelector(`#${kind}-tbody`).innerHTML = items.slice(0, expanded ? items.length : INITIALLY_SHOWN).map(row).join('');
+                        toggle.textContent = expanded ? 'Show fewer' : `Show all ${items.length}`;
+                        toggle.onclick = () => show(!expanded);
+                    };
+                    toggle.style.display = items.length > INITIALLY_SHOWN ? 'inline-block' : 'none';
+                    show(false);
+                }
             });
-
-            section.querySelector('#toggle-classes').addEventListener('click', () => { expanded.classes = !expanded.classes; renderTable('classes'); });
-            section.querySelector('#toggle-functions').addEventListener('click', () => { expanded.functions = !expanded.functions; renderTable('functions'); });
-
-            renderAll();
         }
 
         function createSourceCodeAgeChart(container, age) {
@@ -784,21 +750,17 @@
             // Drupal 8 and each release marker lands at its band's right edge. Boundaries
             // are the release years; mid-year and minor-release timing makes them approximate.
             const eras = [
-                { key: 0,    label: 'Drupal 1-4 (to 2001)' },
-                { key: 2002, label: 'Drupal 5 (2002-2006)' },
-                { key: 2007, label: 'Drupal 6 (2007)' },
-                { key: 2008, label: 'Drupal 7 (2008-2010)' },
-                { key: 2011, label: 'Drupal 8 (2011-2019)' },
-                { key: 2020, label: 'Drupal 9 (2020-2021)' },
-                { key: 2022, label: 'Drupal 10 (2022-2023)' },
-                { key: 2024, label: 'Current (2024-now)' }
+                { from: 0, label: 'Drupal 1-4 (to 2001)' },
+                { from: 2002, label: 'Drupal 5 (2002-2006)' },
+                { from: 2007, label: 'Drupal 6 (2007)' },
+                { from: 2008, label: 'Drupal 7 (2008-2010)' },
+                { from: 2011, label: 'Drupal 8 (2011-2019)' },
+                { from: 2020, label: 'Drupal 9 (2020-2021)' },
+                { from: 2022, label: 'Drupal 10 (2022-2023)' },
+                { from: 2024, label: 'Current (2024-now)' }
             ];
-            const eraKey = year =>
-                year >= 2024 ? 2024 : year >= 2022 ? 2022 : year >= 2020 ? 2020
-                : year >= 2011 ? 2011 : year >= 2008 ? 2008
-                : year >= 2007 ? 2007 : year >= 2002 ? 2002 : 0;
             // The one shared age ramp (see AGE_RAMP), oldest light to newest dark.
-            const linesOf = (entry, era) => sum(Object.entries(entry.lastTouched).filter(([year]) => eraKey(Number(year)) === era.key).map(([, lines]) => lines));
+            const linesOf = (entry, era) => sum(Object.entries(entry.lastTouched).filter(([year]) => eras.findLast(({ from }) => from <= Number(year)) === era).map(([, lines]) => lines));
             const series = eras
                 .map((era, index) => ({ label: era.label, color: rampColor(index, eras.length), value: entry => linesOf(entry, era) }))
                 .filter(entry => age.some(entry.value));
@@ -828,14 +790,13 @@
             });
         }
 
-        function createTypeCoverageChart(container, data) {
+        function createTypeCoverageChart(container, snapshots) {
             // Drupal 8.0 (Nov 2015) is where the object-oriented API and PHP 7 return
             // types both arrive; before it the typed surface is too small and the code
             // layout too different to compare, so the series starts clean there.
-            const covered = data.filter(snapshot => snapshot.date >= RELEASES.find(release => release.major === 8).date && snapshot.production?.typeCoverage?.parameterTotal);
+            const covered = snapshots.filter(snapshot => snapshot.date >= RELEASES.find(release => release.major === 8).date);
             if (covered.length < 2) return;
-            const sortedData = [...covered].sort((first, second) => first.date.localeCompare(second.date));
-            const labels = sortedData.map(snapshot => snapshot.date);
+            const labels = covered.map(snapshot => snapshot.date);
             const percent = (part, total) => total ? Math.round(part / total * 1000) / 10 : 0;
 
             // One hue, two tones: solid = a specific (tool-usable) type, pale = a vague
@@ -866,19 +827,18 @@
 
             const canvases = section.querySelectorAll('canvas');
             const buildPanel = (canvas, dimension, showYears) => {
-                const share = key => sortedData.map(snapshot => percent(snapshot.production.typeCoverage[dimension + key], snapshot.production.typeCoverage[dimension + 'Total']));
+                const share = key => covered.map(snapshot => percent(snapshot.production.typeCoverage[dimension + key], snapshot.production.typeCoverage[dimension + 'Total']));
                 const specific = share('Precise');
                 const typed = share('Typed');
                 const vague = typed.map((value, index) => Math.round((value - specific[index]) * 10) / 10);
                 const untyped = typed.map(value => Math.round((100 - value) * 10) / 10);
                 // The key's three regions, worded the same way, on the plot and in the tooltip.
                 const describe = index => [`${untyped[index]}% no type`, `${vague[index]}% vague`, `${specific[index]}% specific`];
-                const last = sortedData.length - 1;
+                const last = covered.length - 1;
 
                 // Direct labels double as the legend, one beside the middle of each region.
                 // Placed from the bottom up and pushed apart just enough to stay readable
                 // where the bands are thin, so none is pushed below the axis.
-                const LABEL_GAP = 14;
                 const endLabels = {
                     id: 'endLabels',
                     afterDatasetsDraw(chart) {
@@ -911,13 +871,12 @@
                         ]
                     },
                     options: {
-                        responsive: true, maintainAspectRatio: false,
                         layout: { padding: { right: 108 } },
                         interaction: { intersect: false, mode: 'index' },
                         plugins: {
                             legend: { display: false },
                             tooltip: {
-                                backgroundColor: 'rgba(0, 0, 0, 0.8)', padding: 10, displayColors: false,
+                                displayColors: false,
                                 filter: item => item.datasetIndex === 1,
                                 callbacks: {
                                     title: items => formatMonth(items[0].label),
@@ -927,7 +886,7 @@
                         },
                         scales: {
                             x: showYears ? { ...yearAxis(), stacked: true, grid: { display: false } } : { stacked: true, grid: { display: false }, ticks: { display: false } },
-                            y: { stacked: true, min: 0, max: 100, grid: { color: '#e2e8f0' }, ticks: { stepSize: 25, callback: value => value + '%' } }
+                            y: { stacked: true, min: 0, max: 100, ticks: { stepSize: 25, callback: value => value + '%' } }
                         }
                     },
                     plugins: [endLabels]
@@ -954,17 +913,17 @@
         // changing. A series' `minimumStep` leaves out changes smaller than it: a step
         // is drawn only once the value has moved that far from the last drawn one.
         function createPinnedMetricChart(container, pagePerformance, endDay, { title, subtitle, series, format, yTitle, startAfter }) {
-            const allRows = (pagePerformance || []).filter(row => !startAfter || row.date > startAfter);
+            const allRows = pagePerformance.filter(row => !startAfter || row.date > startAfter);
             const start = allRows.findIndex(row => series.some(line => line.value(row) != null));
             if (start < 0) return;
             const rows = allRows.slice(start);
 
             const DAY = 86400000;
             const dayNumber = date => Date.parse(date.slice(0, 10) + 'T00:00:00Z') / DAY;
-            const formatMonth = day => new Date(day * DAY).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' });
+            const formatMonthOfDay = day => new Date(day * DAY).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' });
             const formatDay = day => new Date(day * DAY).toLocaleDateString('en-US', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
             const firstDay = dayNumber(rows[0].date.slice(0, 7) + '-01');
-            const lastDay = dayNumber(endDay || new Date().toISOString());
+            const lastDay = dayNumber(endDay);
 
             // A line pinned in none of these rows, which a narrow selected range can leave, is left out.
             const datasets = series.filter(line => rows.some(row => line.value(row) != null)).map(line => {
@@ -1023,7 +982,6 @@
 
             // Lines can end close together, so labels are placed top to bottom and
             // pushed apart just enough not to overlap.
-            const LABEL_GAP = 14;
             // Room on the right for the widest end label. A fixed 48 pixels fit "264" but
             // cut off "3,001 KB".
             const measuringContext = document.createElement('canvas').getContext('2d');
@@ -1081,8 +1039,6 @@
                 data: { datasets },
                 plugins: [endLabels, { id: 'popoverListeners', afterDestroy: () => documentListeners.abort() }],
                 options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
                     layout: { padding: { right: Math.ceil(labelWidth) + 10 } },
                     interaction: { mode: 'nearestStep', intersect: false },
                     plugins: {
@@ -1101,8 +1057,6 @@
                                             } : {}) } },
                         releaseMarkers: { dayAxis: true },
                         tooltip: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                            padding: 12,
                             displayColors: false,
                             footerFont: { weight: 'normal', size: 11 },
                             footerColor: 'rgba(255, 255, 255, 0.7)',
@@ -1133,8 +1087,8 @@
                                      axis.ticks.push({ value });
                                  }
                              },
-                             ticks: { maxRotation: 0, callback: value => formatMonth(value) } },
-                        y: { min: 0, grid: { color: '#e2e8f0' }, title: { display: true, text: yTitle }, ticks: { callback: value => format(value) } }
+                             ticks: { maxRotation: 0, callback: value => formatMonthOfDay(value) } },
+                        y: { min: 0, title: { display: true, text: yTitle }, ticks: { callback: value => format(value) } }
                     }
                 }
             });
@@ -1405,12 +1359,13 @@
             });
         }
 
+        // Foundational (bottom of the stack) to specific and largest (top).
+        const SURFACE_CATEGORIES = {
+            globalFunctions: 'Global functions', hooks: 'Hooks', services: 'Services', events: 'Events',
+            pluginTypes: 'Plugin types', yamlFormats: 'YAML formats', magicKeys: 'Magic keys', interfaceMethods: 'Interface methods',
+        };
+
         function createSurfaceAreaChart(container, snapshots) {
-            // Order: foundational (bottom of stack) to specific/largest (top).
-            const categories = {
-                globalFunctions: 'Global functions', hooks: 'Hooks', services: 'Services', events: 'Events',
-                pluginTypes: 'Plugin types', yamlFormats: 'YAML formats', magicKeys: 'Magic keys', interfaceMethods: 'Interface methods',
-            };
             createTrendChart(container, {
                 title: 'API surface area',
                 subtitle: "Since Drupal 7, Drupal Core has added functionality (like Views), removed features, and consolidated competing APIs into shared solutions (like Single Directory Components). Because the functionality changed, the trend doesn't tell you whether Drupal has become easier or harder to learn.",
@@ -1418,7 +1373,7 @@
                 yTitle: 'Extension points',
                 rows: chartRules.documentedHookSnapshots(snapshots),
                 stacked: true,
-                series: Object.entries(categories).map(([category, label], index) => ({
+                series: Object.entries(SURFACE_CATEGORIES).map(([category, label], index) => ({
                     label, color: CATEGORICAL[index], value: snapshot => snapshot.surfaceArea[category].length,
                 })),
                 secondView: RELATIVE,
@@ -1464,7 +1419,7 @@
         const generationBands = rows => {
             const metas = new Map();
             for (const entry of rows) {
-                for (const firstYear of Object.keys(entry.creditsByFirstYear || {})) {
+                for (const firstYear of Object.keys(entry.creditsByFirstYear)) {
                     const meta = generationOf(Number(firstYear));
                     metas.set(meta.key, meta);
                 }
@@ -1576,8 +1531,6 @@
         }
 
         function createActivityVsNormalChart(container, monthlyCommits) {
-            if (!monthlyCommits || monthlyCommits.length < 24) return;
-
             // Group monthly totals by year, keyed by calendar month (1-12).
             const byYearMonth = {};
             monthlyCommits.forEach(month => {
@@ -1640,7 +1593,7 @@
                     context.save();
                     context.font = LABEL_FONT;
                     context.textBaseline = 'middle';
-                    context.fillStyle = '#1e293b';
+                    context.fillStyle = DARK_INK;
                     context.textAlign = 'left';
                     context.fillText(`${currentYear}`, yearPoint.x + 8, yearPoint.y - 12);
                     context.fillStyle = '#94a3b8';
@@ -1666,14 +1619,12 @@
                     ]
                 },
                 options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
                     layout: { padding: { right: 90 } },
                     interaction: { intersect: false, mode: 'index' },
                     plugins: {
                         legend: { display: false },
                         tooltip: {
-                            backgroundColor: 'rgba(0, 0, 0, 0.8)', padding: 12, displayColors: false,
+                            displayColors: false,
                             filter: tooltipItem => tooltipItem.datasetIndex >= 2,
                             itemSort: (first, second) => second.datasetIndex - first.datasetIndex,
                             callbacks: {
@@ -1690,7 +1641,7 @@
                     },
                     scales: {
                         x: { grid: { display: false }, ticks: { maxRotation: 0 } },
-                        y: { beginAtZero: true, grid: { color: '#e2e8f0' }, title: { display: true, text: 'Commits' } }
+                        y: { beginAtZero: true, title: { display: true, text: 'Commits' } }
                     }
                 },
                 plugins: [activityLabelsPlugin]
@@ -1714,60 +1665,19 @@
         }
 
         function renderSurfaceAreaReference(container, snapshots) {
-            const snapshotsWithLists = snapshots.filter(s => s.surfaceArea && Object.keys(s.surfaceArea).length);
-            if (!snapshotsWithLists.length) return;
-
-            // Order matches chart: foundational to specific/largest
-            const titles = {
-                globalFunctions: 'Global functions',
-                hooks: 'Hooks',
-                services: 'Services',
-                events: 'Events',
-                pluginTypes: 'Plugin types',
-                yamlFormats: 'YAML formats',
-                magicKeys: 'Magic keys',
-                interfaceMethods: 'Interface methods'
-            };
-
-            function renderPanels(surfaceArea) {
-                return Object.keys(titles)
-                    .filter(key => surfaceArea[key]?.length)
-                    .map(key => {
-                        const items = surfaceArea[key];
-                        const sorted = [...items].sort();
-                        return `
-                            <div class="sa-panel">
-                                <div class="sa-panel-header">${titles[key]} (${items.length})</div>
-                                <div class="sa-list">${sorted.map(item => `<div>${escapeHtml(item)}</div>`).join('')}</div>
-                            </div>
-                        `;
-                    }).join('');
-            }
-
-            const sortedSnapshots = [...snapshotsWithLists].sort((a, b) => b.date.localeCompare(a.date));
-            const latestSnapshot = sortedSnapshots[0];
-
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.innerHTML = `
-                <h2>API surface details</h2>
-                <p class="section-subtitle">
-                    Snapshot:
-                    <select id="surface-area-snapshot-select">
-                        ${sortedSnapshots.map((s, i) => `<option value="${escapeHtml(s.date)}">${escapeHtml(s.date)}${i === 0 ? ' (current)' : ''}</option>`).join('')}
-                    </select>
-                </p>
-                <div id="surface-area-panels" class="surface-area-grid">${renderPanels(latestSnapshot.surfaceArea)}</div>
-            `;
-            container.appendChild(section);
-
-            const select = section.querySelector('#surface-area-snapshot-select');
-            const panelsContainer = section.querySelector('#surface-area-panels');
-            select.addEventListener('change', (e) => {
-                const selectedSnapshot = sortedSnapshots.find(s => s.date === e.target.value);
-                if (selectedSnapshot) {
-                    panelsContainer.innerHTML = renderPanels(selectedSnapshot.surfaceArea);
-                }
+            const section = createCard(container, {
+                title: 'API surface details',
+                subtitle: snapshotPicker(snapshots),
+                chart: '<div class="surface-area-grid"></div>',
+            });
+            onSnapshotPicked(section, snapshots, ({ surfaceArea }) => {
+                section.querySelector('.surface-area-grid').innerHTML = Object.entries(SURFACE_CATEGORIES)
+                    .filter(([category]) => surfaceArea[category].length)
+                    .map(([category, label]) => `
+                        <div class="sa-panel">
+                            <div class="sa-panel-header">${label} (${surfaceArea[category].length})</div>
+                            <div class="sa-list">${surfaceArea[category].toSorted().map(item => `<div>${escapeHtml(item)}</div>`).join('')}</div>
+                        </div>`).join('');
             });
         }
 
@@ -1781,7 +1691,7 @@
             });
             container.innerHTML = '';
 
-            if (!data.snapshots?.length) {
+            if (!data.snapshots.length) {
                 container.innerHTML = '<div class="error">No data available.</div>';
                 return;
             }
@@ -1793,14 +1703,14 @@
             // story, the summary under the section title, was fact-checked against
             // data.json and makes long-run claims only, in words.
             const sections = [
-                { id: 'activity', title: 'Activity', subtitle: 'How much work goes into Drupal Core, how much goes into the strategic initiatives in their own repositories, and what kind of work it is.', story: ['Commits to Drupal Core have held a steady pace since Drupal 8 shipped, below the busier years of its rewrite. The strategic initiatives each work in their own repository, so their commits are counted separately from Core\'s. Since Core began labeling commits by type, most carry the task or fix prefix; read the features band as a floor, because feature work lands across commits typed as tasks and fixes, and much of Drupal\'s innovation happens in contributed modules this section never sees.'] },
-                { id: 'people', title: 'People', subtitle: 'Who does the work, and how much of it rests on a few people.', story: ['Since drupal.org\'s credit system began, fewer of the people credited on Drupal Core each year are new, and the group carrying half of the credits has shrunk.'] },
-                { id: 'security', title: 'Security', subtitle: 'Security problems fixed in Drupal Core each year, counted by the advisories published for them.', story: ['Drupal Core has published security advisories every year of the series, more in some years than others. The count shows fixes shipped, not how safe Drupal is: a year with more advisories is not necessarily a less safe year.'] },
-                { id: 'codebase', title: 'Codebase', subtitle: 'How big Drupal Core is, how much of it is object-oriented, how old the code is, and what it depends on.', story: ['Drupal Core has several times as much production code as in 2011, before the Drupal 8 rewrite, and nearly all of its PHP is object-oriented. Code last changed in the Drupal 8 years shrinks every year as newer work changes or removes it. Core has more lines of test code than production code.'] },
-                { id: 'api', title: 'Developer API', subtitle: 'The extension points developers build on, with a browsable list, how precisely they are typed, and how they are deprecated and removed.', story: ['The number of extension points grew with the object-oriented rewrite, peaked in the late 2010s and has edged down since, as global functions are retired. A growing share of parameters and return values declare specific types. Deprecated APIs pile up during each major release cycle and are removed around the next major release.'] },
-                { id: 'quality', title: 'Code quality', subtitle: 'How easy the code is to read, understand and change, and which functions and classes are the most complex.', story: ['Function complexity fell while Drupal 8 was being built and has stayed flat since it shipped, though the most complex functions still score many times the threshold (see Complexity hotspots). Unrelated jobs per class have stayed roughly level, and the number of anti-patterns rose until around Drupal 9 and has held level since, even as the codebase kept growing (see Codebase).'] },
-                { id: 'performance', title: 'Performance', subtitle: 'The database queries, cache reads and writes, JavaScript and CSS behind pages on Umami, the demo site in Core: counts and sizes, not load times.', story: ['On Umami, Core\'s demo site, the database queries it takes to build a page on a cold cache fell sharply for visitors and administrators alike, and so did the cache writes for a visitor\'s page on a cold cache. The JavaScript and CSS one page loads has changed far less, but the CSS a visitor loads across several pages has fallen steeply, mostly since Core began splitting it into files that pages share.'] },
-            ].filter(section => section.id !== 'performance' || data.pagePerformance?.length);
+                { id: 'activity', title: 'Activity', subtitle: 'How much work goes into Drupal Core, how much goes into the strategic initiatives in their own repositories, and what kind of work it is.', story: 'Commits to Drupal Core have held a steady pace since Drupal 8 shipped, below the busier years of its rewrite. The strategic initiatives each work in their own repository, so their commits are counted separately from Core\'s. Since Core began labeling commits by type, most carry the task or fix prefix; read the features band as a floor, because feature work lands across commits typed as tasks and fixes, and much of Drupal\'s innovation happens in contributed modules this section never sees.' },
+                { id: 'people', title: 'People', subtitle: 'Who does the work, and how much of it rests on a few people.', story: 'Since drupal.org\'s credit system began, fewer of the people credited on Drupal Core each year are new, and the group carrying half of the credits has shrunk.' },
+                { id: 'security', title: 'Security', subtitle: 'Security problems fixed in Drupal Core each year, counted by the advisories published for them.', story: 'Drupal Core has published security advisories every year of the series, more in some years than others. The count shows fixes shipped, not how safe Drupal is: a year with more advisories is not necessarily a less safe year.' },
+                { id: 'codebase', title: 'Codebase', subtitle: 'How big Drupal Core is, how much of it is object-oriented, how old the code is, and what it depends on.', story: 'Drupal Core has several times as much production code as in 2011, before the Drupal 8 rewrite, and nearly all of its PHP is object-oriented. Code last changed in the Drupal 8 years shrinks every year as newer work changes or removes it. Core has more lines of test code than production code.' },
+                { id: 'api', title: 'Developer API', subtitle: 'The extension points developers build on, with a browsable list, how precisely they are typed, and how they are deprecated and removed.', story: 'The number of extension points grew with the object-oriented rewrite, peaked in the late 2010s and has edged down since, as global functions are retired. A growing share of parameters and return values declare specific types. Deprecated APIs pile up during each major release cycle and are removed around the next major release.' },
+                { id: 'quality', title: 'Code quality', subtitle: 'How easy the code is to read, understand and change, and which functions and classes are the most complex.', story: 'Function complexity fell while Drupal 8 was being built and has stayed flat since it shipped, though the most complex functions still score many times the threshold (see Complexity hotspots). Unrelated jobs per class have stayed roughly level, and the number of anti-patterns rose until around Drupal 9 and has held level since, even as the codebase kept growing (see Codebase).' },
+                { id: 'performance', title: 'Performance', subtitle: 'The database queries, cache reads and writes, JavaScript and CSS behind pages on Umami, the demo site in Core: counts and sizes, not load times.', story: 'On Umami, Core\'s demo site, the database queries it takes to build a page on a cold cache fell sharply for visitors and administrators alike, and so did the cache writes for a visitor\'s page on a cold cache. The JavaScript and CSS one page loads has changed far less, but the CSS a visitor loads across several pages has fallen steeply, mostly since Core began splitting it into files that pages share.' },
+            ].filter(section => section.id !== 'performance' || data.pagePerformance.length);
             document.getElementById('dashboard-toc')?.remove();
             const toc = document.createElement('ul');
             toc.className = 'toc';
@@ -1812,9 +1722,7 @@
                 const header = document.createElement('div');
                 header.className = 'section-header';
                 header.id = id;
-                // The header tells the section's story when it has one; the table of
-                // contents keeps the one-line subtitle.
-                header.innerHTML = `<h2>${meta.title}</h2>${(meta.story || [meta.subtitle]).map(paragraph => `<p>${paragraph}</p>`).join('')}`;
+                header.innerHTML = `<h2>${meta.title}</h2><p>${meta.story}</p>`;
                 container.appendChild(header);
             };
 
@@ -1863,7 +1771,7 @@
             // share their lines, then an administrator's queries, then what both download, for one
             // page, then for browsing four, then for an author's three edit forms.
             // Left out when the selected range holds no rows for it.
-            if (data.pagePerformance?.length) {
+            if (data.pagePerformance.length) {
                 addSection('performance');
                 const performanceCharts = [
                     createVisitorQueriesChart(container, data.pagePerformance, data.rangeEndDay),
@@ -1993,11 +1901,11 @@
             context.drawImage(source, PAD, y, plotWidth, plotHeight);
             y += plotHeight + 18;
 
-            const generated = (document.body.dataset.generatedAt || '').slice(0, 7);
+            const generated = document.body.dataset.generatedAt.slice(0, 7);
             context.fillStyle = '#94a3b8';
             context.font = sourceFont;
             context.fillText(
-                `Drupal Core Metrics${generated ? ' \u00b7 data through ' + generated : ''}`
+                `Drupal Core Metrics \u00b7 data through ${generated}`
                 + ` \u00b7 ${location.host}${location.pathname}`, PAD, y);
 
             const slug = heading.textContent.trim().toLowerCase()
@@ -2017,12 +1925,12 @@
             return {
                 ...data,
                 snapshots: data.snapshots.filter(snapshot => inMonths(snapshot.date)),
-                monthlyCommits: data.monthlyCommits?.filter(month => inMonths(month.date)),
-                initiatives: data.initiatives?.filter(month => inMonths(month.date)),
+                monthlyCommits: data.monthlyCommits.filter(month => inMonths(month.date)),
+                initiatives: data.initiatives.filter(month => inMonths(month.date)),
                 yearlyCommits: data.yearlyCommits.filter(row => inYears(row.through)),
                 contributors: data.contributors.filter(row => inYears(row.through)),
                 securityAdvisories: data.securityAdvisories.filter(row => inYears(row.through)),
-                sourceCodeAge: data.sourceCodeAge?.filter(entry => inMonths(entry.date)),
+                sourceCodeAge: data.sourceCodeAge.filter(entry => inMonths(entry.date)),
                 pagePerformance: clipPinnedRows(data.pagePerformance, start, end),
                 // Where the charts dated by day end: the last day of the end month, or
                 // the day the data was generated when the range runs to now.
@@ -2038,7 +1946,6 @@
         // the tooltip does not report a change on that day. No range option starts
         // inside the data today; the next major release will.
         function clipPinnedRows(rows, start, end) {
-            if (!rows) return rows;
             const month = row => row.date.slice(0, 7);
             const inside = rows.filter(row => (!start || month(row) >= start) && (!end || month(row) <= end));
             const before = start ? rows.filter(row => month(row) < start).at(-1) : null;
@@ -2053,7 +1960,6 @@
         // snapshot's { category: [items] } once on load; the chart and panels then work
         // unchanged. One pass yields both the per-snapshot counts and the item lists.
         function expandSurfaceArea(data) {
-            if (!data.surfaceArea || !data.snapshots) return;
             const categories = Object.keys(data.surfaceArea);
             data.snapshots.forEach(snapshot => {
                 snapshot.surfaceArea = {};
@@ -2082,7 +1988,7 @@
                 const generated = new Date(data.generatedAt);
                 // Read back by the PNG export, so a downloaded chart carries the date
                 // of the data it was drawn from rather than the date it was saved.
-                document.body.dataset.generatedAt = data.generatedAt || '';
+                document.body.dataset.generatedAt = data.generatedAt;
                 const options = { year: 'numeric', month: 'long', day: '2-digit' };
                 document.getElementById('last-updated').textContent =
                     'Last updated: ' + generated.toLocaleDateString('en-US', options);

@@ -28,12 +28,12 @@ const chartRules = {
     // where most production PHP sits in classes. Before that the average covered a few
     // dozen classes, and a trend measured from there said LCOM4 had risen when it has
     // fallen since 2009. Snapshots oldest first.
-    objectOrientedSnapshots: snapshots => startAtFirst(snapshots, snapshot => snapshot.production?.objectOrientedLines > snapshot.production?.lines / 2),
+    objectOrientedSnapshots: snapshots => startAtFirst(snapshots, snapshot => snapshot.production.objectOrientedLines > snapshot.production.lines / 2),
 
     // The API surface series starts at the first snapshot with a documented hook. Hooks
     // are counted from Core's own documentation of them, which began in November 2008;
     // before it the hooks band read as zero, as if Drupal had no hooks. Oldest first.
-    documentedHookSnapshots: snapshots => startAtFirst(snapshots, snapshot => snapshot.surfaceArea?.hooks?.length > 0),
+    documentedHookSnapshots: snapshots => startAtFirst(snapshots, snapshot => snapshot.surfaceArea.hooks.length > 0),
 
     // The last twelve months whose commits classify by type. Core adopted
     // conventional-commit subjects ("fix:", "feat:") in November 2025, and months before
@@ -132,7 +132,7 @@ const chartRules = {
     // holding nothing is all zeros rather than a division by zero, and a gap in a series
     // counts as nothing, as the charts already read a missing value.
     columnShares: series => {
-        const totals = (series[0] || []).map((_, index) => series.reduce((sum, data) => sum + (data[index] || 0), 0));
+        const totals = series[0].map((_, index) => series.reduce((sum, data) => sum + (data[index] || 0), 0));
         return series.map(data => data.map((value, index) => totals[index] ? (value || 0) / totals[index] * 100 : 0));
     },
 

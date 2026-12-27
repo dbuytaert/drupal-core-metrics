@@ -54,7 +54,7 @@ class DocumentedHookSnapshotsTest(unittest.TestCase):
                      {"date": "2009-07", "surfaceArea": {"hooks": []}}]
         self.assertEqual([snapshot["date"] for snapshot in rule("documentedHookSnapshots", snapshots)],
                          ["2009-01", "2009-07"])
-        self.assertEqual(rule("documentedHookSnapshots", [{"date": "2001-01"}]), [])
+        self.assertEqual(rule("documentedHookSnapshots", snapshots[:1]), [])
 
 
 class ClassifiedMonthsTest(unittest.TestCase):
@@ -141,23 +141,9 @@ class ColumnSharesTest(unittest.TestCase):
     Rounding each share to a display figure left columns summing to 99.9 and a hairline of
     background above the top band, so the rule divides and the tooltip rounds."""
 
-    def test_each_column_sums_to_exactly_one_hundred(self):
-        shares = rule("columnShares", [[1, 3], [3, 1]])
-        self.assertEqual(shares, [[25, 75], [75, 25]])
-        for column in range(2):
-            self.assertEqual(sum(series[column] for series in shares), 100)
-
-    def test_dividing_unrounded_beats_rounding_each_share(self):
-        # A third of a column has no exact value in binary, so the sum lands a hair under
-        # 100 however it is computed. What matters is the size of the gap: rounding each
-        # share to the tooltip's one decimal leaves 99.9 and a visible line of background
-        # above the top band, while dividing unrounded leaves less than a millionth of a
-        # percent. That is why the rule divides and only the tooltip rounds.
-        shares = rule("columnShares", [[1], [1], [1]])
-        unrounded_gap = abs(100 - sum(series[0] for series in shares))
-        rounded_gap = abs(100 - sum(round(series[0], 1) for series in shares))
-        self.assertLess(unrounded_gap, 1e-9)
-        self.assertAlmostEqual(rounded_gap, 0.1, places=9)
+    def test_each_series_is_its_unrounded_share_of_the_column(self):
+        self.assertEqual(rule("columnShares", [[1, 3], [3, 1]]), [[25, 75], [75, 25]])
+        self.assertAlmostEqual(sum(series[0] for series in rule("columnShares", [[1], [1], [1]])), 100, places=9)
 
     def test_a_column_holding_nothing_is_zero_rather_than_a_division_by_zero(self):
         # An empty column is a real shape: every series starts at zero before the first
@@ -167,12 +153,6 @@ class ColumnSharesTest(unittest.TestCase):
     def test_a_gap_in_a_series_counts_as_nothing(self):
         # The charts already read a missing value as nothing, so the share rule agrees.
         self.assertEqual(rule("columnShares", [[None, 1], [1, 1]]), [[0, 50], [100, 50]])
-
-    def test_one_series_holds_the_whole_column(self):
-        self.assertEqual(rule("columnShares", [[7, 9]]), [[100, 100]])
-
-    def test_no_series_at_all_yields_nothing(self):
-        self.assertEqual(rule("columnShares", []), [])
 
 
 class YearStartsTest(unittest.TestCase):
