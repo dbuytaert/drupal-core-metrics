@@ -116,9 +116,9 @@ def utc_day(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d")
 
 
-def main_line_ranges(repository: Path) -> tuple[list[list[str]], set[str]]:
-    """The git log ranges that cover a repository's main line when walked with
-    --first-parent, and the pull merges that join them.
+def pulled_branches(repository: Path) -> dict[str, str]:
+    """The pull merges on a repository's main line, each with the tip it pulled in: together
+    with HEAD, where a --first-parent walk of the main line starts.
 
     The main line follows first parents, so a merged sandbox or feature branch counts
     once, as its merge. A pull merge is the exception: both of its parents are the same
@@ -127,34 +127,36 @@ def main_line_ranges(repository: Path) -> tuple[list[list[str]], set[str]]:
     pulled before pushing 57 times, and first parents alone dropped 338 landed commits.
     """
     default_branch = git(repository, "symbolic-ref", "--short", "HEAD").strip()
-    ranges, pull_merges, pending = [], set(), [["HEAD"]]
-    while pending:
-        range_arguments = pending.pop()
-        ranges.append(range_arguments)
+    pulled: dict[str, str] = {}
+    while True:
+        # A pulled branch can hold pull merges of its own, so look again until none is new.
+        found = {}
         for line in git(repository, "log", "--first-parent", "--merges", "--format=%H%x1f%P%x1f%s",
-                        *range_arguments).splitlines():
+                        "HEAD", *pulled.values()).splitlines():
             sha, parents, subject = line.split("\x1f", 2)
             pull = PULL_MERGE.match(subject)
             if pull and (pull.group("into") or default_branch) == pull.group("branch"):
-                first_parent, second_parent = parents.split()[:2]
-                pull_merges.add(sha)
-                pending.append([second_parent, f"^{first_parent}"])
-    return ranges, pull_merges
+                found[sha] = parents.split()[1]
+        if found == pulled:
+            return pulled
+        pulled = found
 
 
 def landed_commits(repository: Path, *paths: str) -> list[LandedCommit]:
-    """Every change landed on a repository's main line (see main_line_ranges), newest
+    """Every change landed on a repository's main line (see pulled_branches), newest
     first, limited to the changes under `paths` when given: the one definition of a commit
     for commits per month, the initiative series, snapshot selection and page performance.
-    Committer time is when a change landed."""
-    ranges, pull_merges = main_line_ranges(repository)
+    Committer time is when a change landed.
+
+    One walk from every tip, so git lists a commit once however many pulls brought it in.
+    Walked one by one, overlapping pulls listed 15 initiative commits twice."""
+    pulled = pulled_branches(repository)
     landed = []
-    for range_arguments in ranges:
-        for line in git(repository, "log", "--first-parent", "--format=%H%x1f%ct%x1f%s", *range_arguments,
-                        "--", *paths).splitlines():
-            sha, timestamp, subject = line.split("\x1f", 2)
-            if sha not in pull_merges:
-                landed.append(LandedCommit(sha, int(timestamp), subject))
+    for line in git(repository, "log", "--first-parent", "--format=%H%x1f%ct%x1f%s", "HEAD", *pulled.values(),
+                    "--", *paths).splitlines():
+        sha, timestamp, subject = line.split("\x1f", 2)
+        if sha not in pulled:
+            landed.append(LandedCommit(sha, int(timestamp), subject))
     return sorted(landed, key=lambda commit: commit.timestamp, reverse=True)
 
 

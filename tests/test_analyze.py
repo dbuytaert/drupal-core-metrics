@@ -871,6 +871,22 @@ class MainLineTest(unittest.TestCase):
         # Core as it stood on 2012-01-04 held the pushed commits, not the local one.
         self.assertEqual(next(commit.subject for commit in landed if commit.sha == snapshot), "Issue #3 by carol: Also pushed")
 
+    def test_a_commit_two_pulls_brought_in_counts_once(self):
+        # Two people who keep pulling each other's work, as one AI initiative repository did.
+        pull = "Merge branch 'main' of https://git.example.com/project into main"
+        with tempfile.TemporaryDirectory() as directory:
+            repository = git_history(Path(directory), [
+                ("main", "2024-01-02", "Start"),
+                ("main", "2024-01-03", "Pushed first"),
+                ("colleague", "2024-01-04", "Committed by a colleague"),
+            ])
+            merge(repository, "main", pull, "2024-01-05")
+            run_git(repository, "checkout", "--quiet", "main")
+            commit_change(repository, "Committed locally", "2024-01-06")
+            merge(repository, "colleague", pull, "2024-01-07")
+            self.assertEqual(self.landed_subjects(repository),
+                             ["Committed by a colleague", "Committed locally", "Pushed first", "Start"])
+
     def test_a_pull_into_the_default_branch_needs_no_into(self):
         # Newer git leaves out " into main" when pulling main into main.
         with tempfile.TemporaryDirectory() as directory:
