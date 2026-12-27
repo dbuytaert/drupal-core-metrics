@@ -824,6 +824,7 @@ class InitiativeCommitsTest(unittest.TestCase):
             core = git_history(Path(directory, "core"), [("main", "2024-03-05", "Issue #1 by alice: Core work")])
             git_history(Path(directory, "ai.git"), [
                 ("main", "2024-03-10", "Start"),
+                ("2.x", "2024-03-13", "Only in the next version"),
                 ("main", "2024-03-11", "Add search"),
                 ("main", "2024-03-12", "Fix coding standards"),
             ])
@@ -834,7 +835,25 @@ class InitiativeCommitsTest(unittest.TestCase):
             ])
             with unittest.mock.patch.object(analyze_module, "STRATEGIC_REPOS", {"ai": ["ai", "ai_search"]}):
                 rows = analyze_module.get_initiative_commits(analyze_module.landed_commits(core), Path(directory), "2024-04")
-        self.assertEqual(rows[-1], {"date": "2024-03", "core": 1, "ai": 5})
+        self.assertEqual(rows[-1], {"date": "2024-03", "core": 1, "ai": 6})
+
+    def test_a_change_on_several_release_branches_counts_once_whichever_is_the_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = git_history(Path(directory), [
+                ("main", "2024-03-01", "Start"),
+                ("main", "2024-03-02", "Only on main"),
+                ("1.x", "2024-03-03", "Issue #1: Add search"),
+                ("1.x", "2024-03-04", "Fix coding standards"),
+                ("2.x", "2024-03-05", "feat: #1 Add search to 2.x"),  # Ported, under another subject.
+                ("2.x", "2024-03-06", "Fix coding standards"),  # Ported, naming no issue.
+                ("2.x", "2024-03-07", "Issue #2: Only in the next version"),
+                ("3.x-search", "2024-03-08", "Issue #3: Not merged yet"),  # A work branch.
+            ])
+            released = ["Fix coding standards", "Issue #1: Add search", "Issue #2: Only in the next version", "Start"]
+            for default_branch, subjects in (("1.x", released), ("2.x", released), ("main", [*released, "Only on main"])):
+                run_git(repository, "symbolic-ref", "HEAD", f"refs/heads/{default_branch}")
+                commits = analyze_module.release_branch_commits(repository)
+                self.assertEqual(sorted(commit.subject for commit in commits), sorted(subjects))
 
 
 class CreditsPerIssueTest(unittest.TestCase):

@@ -100,6 +100,9 @@ def sync_clone(url: str, target: Path, *clone_options: str) -> None:
 PULL_MERGE = re.compile(r"^Merge branch '(?P<branch>[^']+)' of \S+(?: into (?P<into>\S+))?$")
 
 
+RELEASE_BRANCH = re.compile(r"(\d+\.)+x")
+
+
 class LandedCommit(NamedTuple):
     """A change landed on a repository's main line, dated by committer time."""
     sha: str
@@ -116,9 +119,9 @@ def utc_day(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d")
 
 
-def pulled_branches(repository: Path) -> dict[str, str]:
-    """The pull merges on a repository's main line, each with the tip it pulled in: together
-    with HEAD, where a --first-parent walk of the main line starts.
+def pulled_branches(repository: Path, branch: str) -> dict[str, str]:
+    """The pull merges on a branch's main line, each with the tip it pulled in: together
+    with the branch, where a --first-parent walk of the main line starts.
 
     The main line follows first parents, so a merged sandbox or feature branch counts
     once, as its merge. A pull merge is the exception: both of its parents are the same
@@ -132,7 +135,7 @@ def pulled_branches(repository: Path) -> dict[str, str]:
         # A pulled branch can hold pull merges of its own, so look again until none is new.
         found = {}
         for line in git(repository, "log", "--first-parent", "--merges", "--format=%H%x1f%P%x1f%s",
-                        "HEAD", *pulled.values()).splitlines():
+                        branch, *pulled.values()).splitlines():
             sha, parents, subject = line.split("\x1f", 2)
             pull = PULL_MERGE.match(subject)
             if pull and (pull.group("into") or default_branch) == pull.group("branch"):
@@ -142,22 +145,41 @@ def pulled_branches(repository: Path) -> dict[str, str]:
         pulled = found
 
 
-def landed_commits(repository: Path, *paths: str) -> list[LandedCommit]:
-    """Every change landed on a repository's main line (see pulled_branches), newest
+def landed_commits(repository: Path, *paths: str, branch: str = "HEAD") -> list[LandedCommit]:
+    """Every change landed on a branch's main line (see pulled_branches), newest
     first, limited to the changes under `paths` when given: the one definition of a commit
     for commits per month, the initiative series, snapshot selection and page performance.
     Committer time is when a change landed.
 
     One walk from every tip, so git lists a commit once however many pulls brought it in.
     Walked one by one, overlapping pulls listed 15 initiative commits twice."""
-    pulled = pulled_branches(repository)
+    pulled = pulled_branches(repository, branch)
     landed = []
-    for line in git(repository, "log", "--first-parent", "--format=%H%x1f%ct%x1f%s", "HEAD", *pulled.values(),
+    for line in git(repository, "log", "--first-parent", "--format=%H%x1f%ct%x1f%s", branch, *pulled.values(),
                     "--", *paths).splitlines():
         sha, timestamp, subject = line.split("\x1f", 2)
         if sha not in pulled:
             landed.append(LandedCommit(sha, int(timestamp), subject))
     return sorted(landed, key=lambda commit: commit.timestamp, reverse=True)
+
+
+def release_branch_commits(repository: Path) -> list[LandedCommit]:
+    """Every change landed on the default branch or a release branch, such as 1.4.x or 2.x.
+
+    `ai` builds 1.x and 2.x side by side, and another module's newest work sits on 1.1.x
+    while its default is main, so the default branch alone misses current development, and
+    switching it would rewrite the past. A change is ported between branches as a new
+    commit, so one whose issue, or subject where it names none, is on a branch already
+    counted is left out. Branches are read in git's order, the same whichever is the default."""
+    default_branch = git(repository, "symbolic-ref", "--short", "HEAD").strip()
+    commits, counted = [], set()
+    for branch in git(repository, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines():
+        if branch == default_branch or RELEASE_BRANCH.fullmatch(branch):
+            changes = [((ISSUE_NUMBER.findall(commit.subject) or [commit.subject])[0], commit)
+                       for commit in landed_commits(repository, branch=branch)]
+            commits += [commit for change, commit in changes if change not in counted]
+            counted.update(change for change, _ in changes)
+    return commits
 
 
 def snapshot_commit(landed: list[LandedCommit], target_date: str) -> str | None:
@@ -390,9 +412,10 @@ def get_initiative_commits(core_landed: list[LandedCommit], repos_dir: Path, run
     crediting convention rather than participation. Commits need no such
     reconciliation.
 
-    A commit is what the commits chart counts (`landed_commits`): the main line only,
-    so core's backports to release branches do not count twice, and an initiative that
-    merges branches without squashing counts each merge once.
+    For core a commit is what the commits chart counts (`landed_commits`): the main line,
+    where every change lands first. An initiative builds versions side by side, so its
+    release branches count too, each change once (`release_branch_commits`). Merging a
+    branch without squashing counts once, as its merge.
 
     A module split out of another repository brings its history along under new hashes, so
     within an initiative a commit is its second and its subject, which a split keeps. By
@@ -404,7 +427,7 @@ def get_initiative_commits(core_landed: list[LandedCommit], repos_dir: Path, run
     commits_by_group = {"core": by_month(core_landed)}
     for group, names in STRATEGIC_REPOS.items():
         landed = {(commit.timestamp, commit.subject): commit
-                  for name in names for commit in landed_commits(repos_dir / f"{name}.git")}
+                  for name in names for commit in release_branch_commits(repos_dir / f"{name}.git")}
         commits_by_group[group] = by_month(landed.values())
     return initiative_series(commits_by_group, running_month)
 
