@@ -368,12 +368,10 @@ def get_page_performance(drupal_dir: Path) -> list[dict]:
 #
 # Canvas and Drupal CMS are each one repository. The AI initiative is spread over
 # many small ones - providers, vector-database back ends, and the modules built on
-# top of them - so its band holds every repository that ships something Drupal
-# installs (a module, a theme or a recipe) and has at least ten counted commits.
-# Repositories holding only documentation, agent skills, marketing or coordination
-# ship nothing Drupal runs and fall out by that rule rather than by name, as does
-# one whose name ends in test, which is test code by the convention the codebase
-# rules already read.
+# top of them - so its band holds repositories that ship something Drupal installs
+# (a module, a theme or a recipe) and have at least ten counted commits. The list is
+# a choice, not every such repository: in December 2026 over a hundred more whose name
+# starts with ai_ met that bar, many of them independent projects.
 #
 # Several of these were split out of `ai` and carry its commits: get_initiative_commits
 # counts those once.
