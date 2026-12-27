@@ -486,20 +486,21 @@ def classify_commit(subject: str) -> str:
 #  - "SA-CORE-YYYY-NNN by alice, bob" subject lines on security releases, which
 #    credit researchers; some end there and some carry a colon and a summary, so
 #    the list stops at the colon as the issue form does. Reading to the end of the
-#    line instead swallowed the summary into the last name, losing that credit;
+#    line instead swallowed the summary into the last name, losing that credit.
+#    A release commit names its advisory in parentheses: "Drupal 7.52 (SA-CORE-...) by alice";
 #  - "By: alice" body trailers (the commit format adopted in late 2025; 2025
 #    itself carries a mix of both).
 SUBJECT_CREDIT = re.compile(r"#\d+(?:\s+follow-?up)?\s+by ([^:]+):", re.IGNORECASE)
-SECURITY_CREDIT = re.compile(r"SA-CORE-\d{4}-\d+ by ([^:]+)", re.IGNORECASE)
+SECURITY_CREDIT = re.compile(r"SA-CORE-\d{4}-\d+\)? by ([^:]+)", re.IGNORECASE)
 # A few trailers are indented or written "by:"; both still credit the person.
 TRAILER_CREDIT = re.compile(r"^[ \t]*By:[ \t]*(.+)$", re.MULTILINE | re.IGNORECASE)
 
 # The issue a credited commit belongs to: its issue number, or its security advisory.
 CREDITED_ISSUE = re.compile(r"#(\d+)|SA-CORE-(\d{4})-(\d+)", re.IGNORECASE)
 
-# Separators seen in credit lists: commas, pipes, and "alice and bob". The word
-# boundaries keep names like "sandy" or "b_and_w" intact.
-CREDIT_SEPARATORS = re.compile(r",|\||\band\b")
+# Separators seen in credit lists: commas, pipes, "alice and bob", and an "et al" ending the
+# list. The word boundaries keep names like "sandy" or "b_and_w" intact.
+CREDIT_SEPARATORS = re.compile(r",|\||\band\b|\bet\.? al\b\.?")
 
 # The contributors series starts in the first full year of drupal.org's credit system.
 # Before it, commits credited fewer people per change. The dashboard drew those years
@@ -565,11 +566,10 @@ def collect_credit_history(drupal_dir: Path) -> list[tuple[str, str]]:
     commit naming neither is not tied to an issue and is not counted. Dated by committer
     time, when the change landed.
     """
-    stdout = git(drupal_dir, "log", *ALL_HISTORY, "--pretty=format:%x1e%ct%x1f%B")
+    stdout = git(drupal_dir, "log", *ALL_HISTORY, "--pretty=format:%x1e%ct%x1f%s%x1f%B")
     first_credit: dict[tuple, str] = {}
     for record in stdout.split("\x1e")[1:]:
-        timestamp, message = record.split("\x1f", 1)
-        subject = message.split("\n", 1)[0]
+        timestamp, subject, message = record.split("\x1f", 2)
         names = extract_credits(subject, message)
         issue = CREDITED_ISSUE.search(subject)
         if not names or len(names) > CREDIT_LIST_LIMIT or not issue:

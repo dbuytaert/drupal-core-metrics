@@ -48,6 +48,14 @@ class ExtractCreditsTest(unittest.TestCase):
         names = extract_credits("SA-CORE-2026-009 by alice, bob", "")
         self.assertEqual(names, ["alice", "bob"])
 
+    def test_a_release_commit_naming_its_advisory_in_parentheses_credits_people(self):
+        # Seven Drupal 6, 7 and 8 releases of 2016 to 2018.
+        self.assertEqual(extract_credits("Drupal 7.52 (SA-CORE-2016-005) by alice, bob", ""), ["alice", "bob"])
+
+    def test_et_al_is_not_a_person_or_part_of_a_name(self):
+        for subject in ("Issue #1 by alice, bob et al: x", "Issue #1 by alice, bob, et. al.: x"):
+            self.assertEqual(extract_credits(subject, ""), ["alice", "bob"])
+
     def test_trailer_convention_strips_at_prefix(self):
         # Unstripped @names split veterans into false first-timers (2025 bug:
         # firstTimeCredited was inflated 24%).
@@ -562,6 +570,10 @@ class CeremonialCommitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             return analyze_module.collect_credit_history(
                 git_history(Path(directory), [("main", "2024-06-01", subject) for subject in subjects]))
+
+    def test_a_credit_list_wrapped_onto_a_second_line_is_read(self):
+        # As over two hundred credits of 2003 to 2009 were.
+        self.assertEqual(sorted(self.history_for(["Issue #1 by alice,\nbob: Fix the thing"])), [("alice", "2024-06"), ("bob", "2024-06")])
 
     def test_an_oversized_credit_list_is_dropped_entirely(self):
         crowd = ", ".join(f"person{i}" for i in range(analyze_module.CREDIT_LIST_LIMIT + 1))
