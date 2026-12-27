@@ -87,15 +87,15 @@ const chartRules = {
     // timeline. A chart whose labels are not its points' dates passes pointDates;
     // 'YYYY-MM' labels are dated points. Year labels are not guessed at, and month names
     // get no markers. A chart on a day axis (days since 1970) passes the axis's
-    // { min, max } as dayAxis, and a release sits on the first day of its month.
+    // { min, max } as dayAxis, and a release sits on its day: drawn at the start of its month,
+    // Drupal 12 stood before changes that shipped in it.
     releasePosition: (labels, date, { pointDates = null, dayAxis = null } = {}) => {
         if (dayAxis) {
-            const month = monthNumber(date);
-            const day = Date.UTC(Math.floor(month / 12), month % 12, 1) / 86400000;
+            const day = Date.parse(date) / 86400000;
             return day < dayAxis.min || day > dayAxis.max ? null : day;
         }
-        if (pointDates) return chartRules.pointPosition(pointDates, date);
-        if (labels.length && labels.every(label => MONTH.test(label))) return chartRules.pointPosition(labels, date);
+        if (pointDates) return chartRules.pointPosition(pointDates, date.slice(0, 7));
+        if (labels.length && labels.every(label => MONTH.test(label))) return chartRules.pointPosition(labels, date.slice(0, 7));
         return null;
     },
 

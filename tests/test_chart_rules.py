@@ -107,7 +107,7 @@ class ReleasePositionTest(unittest.TestCase):
     in November 2015; snapping to the next label drew it at 2016 on snapshot charts."""
 
     def test_on_dated_points_a_release_sits_between_the_points_around_it(self):
-        self.assertAlmostEqual(rule("releasePosition", ["2015-01", "2015-07", "2016-01"], "2015-11"), 1 + 4 / 6)
+        self.assertAlmostEqual(rule("releasePosition", ["2015-01", "2015-07", "2016-01"], "2015-11-19"), 1 + 4 / 6)
         self.assertEqual(rule("releasePosition", ["2015-01", "2015-07"], "2015-07"), 1)
         self.assertEqual(rule("releasePosition", ["2015-01", "2015-07"], "2015-01"), 0)
         # Snapshots are six months apart except the latest.
@@ -115,17 +115,17 @@ class ReleasePositionTest(unittest.TestCase):
         self.assertIsNone(rule("releasePosition", ["2015-01", "2015-07"], "2014-12"))
         self.assertIsNone(rule("releasePosition", ["2015-01", "2015-07"], "2015-08"))
 
-    def test_on_a_day_axis_a_release_sits_on_the_first_day_of_its_month(self):
-        # The page performance charts plot days since 1970; Drupal 11 shipped in August 2024.
+    def test_on_a_day_axis_a_release_sits_on_its_day(self):
+        # The page performance charts plot days since 1970.
         axis = {"dayAxis": {"min": 19875, "max": 20710}}  # 2024-06-01 to 2026-09-14
-        self.assertEqual(rule("releasePosition", [], "2024-08", axis), 19936)  # 2024-08-01
-        self.assertIsNone(rule("releasePosition", [], "2022-12", axis))
-        self.assertIsNone(rule("releasePosition", [], "2026-12", axis))
+        self.assertEqual(rule("releasePosition", [], "2024-08-02", axis), 19937)
+        self.assertIsNone(rule("releasePosition", [], "2022-12-15", axis))
+        self.assertIsNone(rule("releasePosition", [], "2026-12-11", axis))
 
     def test_a_chart_whose_labels_are_not_its_dates_passes_them(self):
         # Source code age labels its points by year, but each stands for a snapshot month.
         self.assertAlmostEqual(
-            rule("releasePosition", ["2015", "2016"], "2015-11", {"pointDates": ["2015-07", "2016-07"]}), 4 / 12)
+            rule("releasePosition", ["2015", "2016"], "2015-11-19", {"pointDates": ["2015-07", "2016-07"]}), 4 / 12)
         self.assertIsNone(rule("releasePosition", ["2015", "2016"], "2015-11"))
 
     def test_an_axis_that_is_not_a_timeline_gets_no_marker(self):

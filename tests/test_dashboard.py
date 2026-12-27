@@ -41,6 +41,9 @@ SELECT_EVERY_RANGE = """<script>
         for (const range of [...ranges, opening]) {
             [start.value, end.value] = range;
             start.dispatchEvent(new Event('change'));
+            // A section header with no card after it. A range that ends early can hold too little.
+            const empty = document.querySelector('.section-header:has(+ .section-header), .section-header:last-child');
+            if (empty && !end.value) document.body.dataset.errors += `Nothing in ${empty.id} from ${start.value}. `;
         }
         for (const chart of Object.values(Chart.instances)) {
             chart.data.labels.forEach((label, index) => {

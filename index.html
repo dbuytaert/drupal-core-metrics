@@ -147,8 +147,19 @@
         // Drupal 7 against Drupal 8 above all, get the wider gaps. Evenly spaced, a
         // reader still took the Drupal 7 swatch for the Drupal 8 area.
         const AGE_RAMP = ['#e2f1fa', '#d0e5f3', '#b5d6ef', '#7bb1e1', '#4980bd', '#3c5b9e', '#373a79', '#2c2152'];
-        // Sample the ramp for band `index` of `count`, oldest (light) to newest (dark).
-        const rampColor = (index, count) => AGE_RAMP[count <= 1 ? 0 : Math.round(index / (count - 1) * (AGE_RAMP.length - 1))];
+        // A color `share` of the way from one #rrggbb color to another.
+        const mixColors = (from, to, share) => '#' + [1, 3, 5].map(offset => {
+            const [start, end] = [from, to].map(color => parseInt(color.slice(offset, offset + 2), 16));
+            return Math.round(start + (end - start) * share).toString(16).padStart(2, '0');
+        }).join('');
+        // The ramp's color for band `index` of `count`, oldest (light) to newest (dark). Mixed
+        // from the two nearest steps, so no two bands share a color once there are more bands
+        // than steps.
+        const rampColor = (index, count) => {
+            const position = index / (count - 1) * (AGE_RAMP.length - 1);
+            const step = Math.floor(position);
+            return mixColors(AGE_RAMP[step], AGE_RAMP[Math.ceil(position)], position - step);
+        };
 
         // Stacked charts show their legend as squares rather than small dots. A small
         // dot on white reads darker than the same color between darker layers: a
@@ -163,14 +174,7 @@
 
         // Hovering a legend entry pales every other layer, so which area an entry
         // names can be checked by looking instead of by comparing shades.
-        const paleColor = color => {
-            const hex = /^#([0-9a-f]{6})$/i.exec(color);
-            if (!hex) return color;
-            return '#' + [0, 2, 4].map(offset => {
-                const channel = parseInt(hex[1].slice(offset, offset + 2), 16);
-                return Math.round(channel + (255 - channel) * 0.75).toString(16).padStart(2, '0');
-            }).join('');
-        };
+        const paleColor = color => mixColors(color, '#ffffff', 0.75);
         const HIGHLIGHT_LAYER_ON_LEGEND_HOVER = {
             onHover: (event, item, legend) => {
                 const chart = legend.chart;
@@ -189,21 +193,22 @@
             },
         };
 
-        // Single source of truth for the Drupal major-release timeline. Drives the
-        // release markers and the time-range selectors. The source-code-age eras still
-        // spell out their own years (see createSourceCodeAgeChart).
+        // Every Drupal major release: the release markers, the time-range selectors and the
+        // source-code-age eras all follow from it. Written by hand, with the dates of Core's
+        // CHANGELOG.txt, because its tags date Drupal 3 and 4 months late. A new major is one more line.
         const RELEASES = [
-            { major: 1,  date: '2001-01' },
-            { major: 2,  date: '2001-03' },
-            { major: 3,  date: '2001-09' },
-            { major: 4,  date: '2002-06' },
-            { major: 5,  date: '2007-01' },
-            { major: 6,  date: '2008-02' },
-            { major: 7,  date: '2011-01' },
-            { major: 8,  date: '2015-11' },
-            { major: 9,  date: '2020-06' },
-            { major: 10, date: '2022-12' },
-            { major: 11, date: '2024-08' },
+            { major: 1,  date: '2001-01-15' },
+            { major: 2,  date: '2001-03-15' },
+            { major: 3,  date: '2001-09-15' },
+            { major: 4,  date: '2002-06-15' },
+            { major: 5,  date: '2007-01-15' },
+            { major: 6,  date: '2008-02-13' },
+            { major: 7,  date: '2011-01-05' },
+            { major: 8,  date: '2015-11-19' },
+            { major: 9,  date: '2020-06-03' },
+            { major: 10, date: '2022-12-15' },
+            { major: 11, date: '2024-08-02' },
+            { major: 12, date: '2026-12-11' },
         ];
 
         // Reference annotations, so drawn over the data: under filled areas the lines and
@@ -743,20 +748,19 @@
             //
             // Storage is per last-touched YEAR; the chart buckets years into Drupal release
             // generations here, so this is pure presentation and never needs a regen.
-            // Each line is labeled by the version it was developed FOR (the next major
-            // release after it was last touched), so the 2011-2015 rewrite reads as
-            // Drupal 8 and each release marker lands at its band's right edge. Boundaries
-            // are the release years; mid-year and minor-release timing makes them approximate.
-            const eras = [
-                { from: 0, label: 'Drupal 1-4 (to 2001)' },
-                { from: 2002, label: 'Drupal 5 (2002-2006)' },
-                { from: 2007, label: 'Drupal 6 (2007)' },
-                { from: 2008, label: 'Drupal 7 (2008-2010)' },
-                { from: 2011, label: 'Drupal 8 (2011-2019)' },
-                { from: 2020, label: 'Drupal 9 (2020-2021)' },
-                { from: 2022, label: 'Drupal 10 (2022-2023)' },
-                { from: 2024, label: 'Current (2024-now)' }
-            ];
+            // Each line is labeled by the version it was developed for. Until Drupal 8 that is
+            // the next major release, so an era starts in the year the one before it shipped.
+            // Since then features ship in minor releases, so an era starts with its own
+            // release, and Drupal 8's spans both its rewrite and its minors. By whole years,
+            // so the boundaries are approximate.
+            const releaseYear = major => Number(RELEASES.find(release => release.major === major).date.slice(0, 4));
+            const eras = RELEASES.filter(({ major }) => major >= 4).map(({ major }, index, releases) => {
+                const startOf = version => releaseYear(version <= 8 ? version - 1 : version);
+                const from = index === 0 ? 0 : startOf(major);
+                const last = index === releases.length - 1 ? null : startOf(major + 1) - 1;
+                const years = !from ? `to ${last}` : !last ? `${from}-now` : last === from ? from : `${from}-${last}`;
+                return { from, label: `Drupal ${from ? major : `1-${major}`} (${years})` };
+            });
             // The one shared age ramp (see AGE_RAMP), oldest light to newest dark.
             const linesOf = (entry, era) => sum(Object.entries(entry.lastTouched).filter(([year]) => eras.findLast(({ from }) => from <= Number(year)) === era).map(([, lines]) => lines));
             const series = eras
@@ -792,7 +796,7 @@
             // Drupal 8.0 (Nov 2015) is where the object-oriented API and PHP 7 return
             // types both arrive; before it the typed surface is too small and the code
             // layout too different to compare, so the series starts clean there.
-            const covered = snapshots.filter(snapshot => snapshot.date >= RELEASES.find(release => release.major === 8).date);
+            const covered = snapshots.filter(snapshot => snapshot.date >= RELEASES.find(release => release.major === 8).date.slice(0, 7));
             if (covered.length < 2) return;
             const labels = covered.map(snapshot => snapshot.date);
             const percent = (part, total) => total ? Math.round(part / total * 1000) / 10 : 0;
@@ -1997,11 +2001,13 @@
                 startSelect.add(new Option('Project start', ''));
                 RELEASES.forEach(release => {
                     const label = `Drupal ${release.major} (${release.date.slice(0, 4)})`;
-                    startSelect.add(new Option(label, release.date));
-                    endSelect.add(new Option(label, release.date));
+                    const month = release.date.slice(0, 7);
+                    // A start with fewer than two whole years since leaves most charts nothing to draw.
+                    if (chartRules.yearInRange(data.yearlyCommits.at(-2).through, month, null)) startSelect.add(new Option(label, month));
+                    endSelect.add(new Option(label, month));
                 });
                 endSelect.add(new Option('Now', ''));
-                startSelect.value = RELEASES.find(release => release.major === 7).date;
+                startSelect.value = RELEASES.find(release => release.major === 7).date.slice(0, 7);
                 endSelect.value = '';
 
                 const applyRange = () => renderDashboard(
