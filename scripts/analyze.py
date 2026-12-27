@@ -200,11 +200,13 @@ ADVISORY = re.compile(r"SA-CORE-(\d{4})-(\d+)")
 # zero-pad inconsistently, and SA-CORE-2009-03 is the same advisory as
 # SA-CORE-2009-003. Keying on the raw string counted 2009 and 2010 twice.
 def get_security_advisories(drupal_dir: Path, running_month: str) -> list[dict]:
-    """SA-CORE advisories *named in a core commit subject*, per year.
+    """SA-CORE advisories named in a core commit subject or in a CHANGELOG.txt, per year.
 
-    This is a floor, not the published total: a fix can land without naming its
-    advisory, which loses 2 of 2013's 3 and 2 of 2014's 6. Three richer sources
-    were tried and rejected. The drupal.org API (type=sa) covers only 2018
+    Each source misses some the other has: commit subjects lack four advisories of 2013
+    and 2014, and the changelogs stopped naming every advisory in 2016. Together they
+    hold every published one, checked in December 2026 against the numbers skipped in
+    each year and, from 2019 on, drupal.org's Composer advisory feed. That feed starts in
+    2018, and three other sources were rejected. The drupal.org API (type=sa) covers only 2018
     onward and is incomplete even there, reporting 4 advisories for 2018 when 6
     exist. Taking the highest number in a year overcounts, because numbers are
     reserved and left unpublished: 2021 skips 12 and 13, 2022 skips 7. Probing
@@ -214,23 +216,28 @@ def get_security_advisories(drupal_dir: Path, running_month: str) -> list[dict]:
     canonical id back out of each page title distinguishes them, at 25 page
     fetches per year against someone else's server on a daily cron.
 
-    So the count stays a floor, which needs no network.
+    Core's own history needs no network.
     """
-    log = git(drupal_dir, "log", *ALL_HISTORY, "-E", "--grep=SA-CORE-[0-9]", "--pretty=%ct%x1f%s")
-    commits = [line.split("\x1f", 1) for line in log.splitlines()]
-    return advisories_per_year([(utc_day(int(timestamp))[:7], subject) for timestamp, subject in commits], running_month)
+    subjects = git(drupal_dir, "log", *ALL_HISTORY, "-E", "--grep=SA-CORE-[0-9]", "--pretty=%x1e%ct%x1f%s")
+    changelogs = git(drupal_dir, "log", *ALL_HISTORY, "-G", "SA-CORE-[0-9]", "--patch", "--unified=0", "--pretty=%x1e%ct%x1f",
+                     "--", "CHANGELOG.txt", "core/CHANGELOG.txt")
+    # Drupal 5.16's changelog misnumbers SA-CORE-2009-003, which fixed the same bug in
+    # Drupal 6.10. No SA-CORE-2009-004 was published.
+    changelogs = changelogs.replace("SA-CORE-2009-004", "SA-CORE-2009-003")
+    commits = [record.split("\x1f", 1) for record in (subjects + changelogs).split("\x1e")[1:]]
+    return advisories_per_year([(utc_day(int(timestamp))[:7], text) for timestamp, text in commits], running_month)
 
 
 def advisories_per_year(commits: list[tuple[str, str]], running_month: str) -> list[dict]:
-    """Distinct advisories per year, from (month, subject) commits, each in the month its
+    """Distinct advisories per year, from (month, text) commits, each in the month its
     first commit landed. That month is in the year the advisory's identifier names for every
     advisory in core's history, and unlike the identifier it also places an advisory in the
     twelve months the last bar covers. Every year from the first advisory on is stored, zeros
     included, as the monthly series store their empty months: a year left out draws no bar
     at all, which reads as missing data rather than as a quiet year."""
     landed: dict[tuple[int, int], str] = {}
-    for month, subject in commits:
-        for year, number in ADVISORY.findall(subject):
+    for month, text in commits:
+        for year, number in ADVISORY.findall(text):
             advisory = int(year), int(number)
             landed[advisory] = min(month, landed.get(advisory, month))
     if not landed:

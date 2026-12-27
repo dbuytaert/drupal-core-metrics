@@ -146,6 +146,20 @@ class SecurityAdvisoryTest(unittest.TestCase):
             advisories = analyze_module.get_security_advisories(repository, RUNNING_MONTH)
         self.assertEqual(advisories, [{"through": "2025-12", "count": 1}])
 
+    def test_an_advisory_only_the_changelog_names_counts(self):
+        # Five advisories of 2013 to 2015 are in no commit subject.
+        with tempfile.TemporaryDirectory() as directory:
+            repository = git_history(Path(directory), [("main", "2009-02-24", "SA-CORE-2009-003 by alice")])
+            changelog = Path(repository, "CHANGELOG.txt")
+            changelog.write_text("Drupal 5.16\n- Fixed a security issue, see SA-CORE-2009-004.\n")  # Core's own misnumbering of 003.
+            commit(repository, "Drupal 5.16", "2009-02-25")
+            changelog.write_text("Drupal 7.19\n- Fixed security issues. See SA-CORE-2010-001.\n" + changelog.read_text())
+            commit(repository, "Drupal 7.19", "2010-01-16")
+            Path(repository, "README.txt").write_text("SA-CORE-2010-002")  # Not a changelog.
+            commit(repository, "Mention an advisory", "2010-01-17")
+            advisories = analyze_module.get_security_advisories(repository, "2011-01")
+        self.assertEqual(advisories, [{"through": "2009-12", "count": 1}, {"through": "2010-12", "count": 1}])
+
     def test_zero_padding_variants_are_one_advisory(self):
         counts = self.advisories_from(("2025-02", "Fix for SA-CORE-2025-03"), ("2025-02", "Rollback of SA-CORE-2025-003"),
                                       ("2025-02", "Unrelated SA-CORE-2025-005"))
