@@ -807,6 +807,23 @@ class InitiativeCommitsTest(unittest.TestCase):
         self.assertEqual((march["core"], march["canvas"], march["drupalCms"]), (1, 1, 1))
         self.assertEqual(march["ai"], len(STRATEGIC_REPOS["ai"]) + 1)
 
+    def test_a_commit_a_split_out_module_carries_along_counts_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            core = git_history(Path(directory, "core"), [("main", "2024-03-05", "Issue #1 by alice: Core work")])
+            git_history(Path(directory, "ai.git"), [
+                ("main", "2024-03-10", "Start"),
+                ("main", "2024-03-11", "Add search"),
+                ("main", "2024-03-12", "Fix coding standards"),
+            ])
+            git_history(Path(directory, "ai_search.git"), [
+                ("main", "2024-03-11", "Add search"),  # Split out of ai: the same commit under a new hash.
+                ("main", "2024-03-12", "Tag the first release"),  # The same second as a commit in ai.
+                ("main", "2024-03-14", "Fix coding standards"),  # The same subject as a commit in ai.
+            ])
+            with unittest.mock.patch.object(analyze_module, "STRATEGIC_REPOS", {"ai": ["ai", "ai_search"]}):
+                rows = analyze_module.get_initiative_commits(analyze_module.landed_commits(core), Path(directory), "2024-04")
+        self.assertEqual(rows[-1], {"date": "2024-03", "core": 1, "ai": 5})
+
 
 class CreditsPerIssueTest(unittest.TestCase):
     """A person is credited once per issue, in the year of the first commit crediting

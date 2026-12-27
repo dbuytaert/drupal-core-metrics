@@ -20,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import Iterable, NamedTuple, Optional
 
 import definitions
 import facts
@@ -346,12 +346,8 @@ def get_page_performance(drupal_dir: Path) -> list[dict]:
 # one whose name ends in test, which is test code by the convention the codebase
 # rules already read.
 #
-# Overlap was measured with landed_commits, the rule this file counts by, never
-# `git rev-list --all`: the two disagree enormously, because `ai` holds 3,330
-# commits across every ref and 1,315 on its main line. By the counting rule no
-# repository here shares a commit with another, so none is counted twice - `tool`
-# was split out of `ai` in mid-2024 and shares 95 commits with it on other refs,
-# but none that either repository counts.
+# Several of these were split out of `ai` and carry its commits: get_initiative_commits
+# counts those once.
 STRATEGIC_REPOS = {
     "canvas": ["canvas"],
     "drupalCms": ["drupal_cms"],
@@ -397,14 +393,19 @@ def get_initiative_commits(core_landed: list[LandedCommit], repos_dir: Path, run
     A commit is what the commits chart counts (`landed_commits`): the main line only,
     so core's backports to release branches do not count twice, and an initiative that
     merges branches without squashing counts each merge once.
+
+    A module split out of another repository brings its history along under new hashes, so
+    within an initiative a commit is its second and its subject, which a split keeps. By
+    hash, 333 commits of `ai` counted again in the modules split out of it.
     """
-    def by_month(landed: list[LandedCommit]) -> collections.Counter:
+    def by_month(landed: Iterable[LandedCommit]) -> collections.Counter:
         return collections.Counter(commit.month for commit in landed)
 
     commits_by_group = {"core": by_month(core_landed)}
     for group, names in STRATEGIC_REPOS.items():
-        commits_by_group[group] = sum((by_month(landed_commits(repos_dir / f"{name}.git")) for name in names),
-                                      collections.Counter())
+        landed = {(commit.timestamp, commit.subject): commit
+                  for name in names for commit in landed_commits(repos_dir / f"{name}.git")}
+        commits_by_group[group] = by_month(landed.values())
     return initiative_series(commits_by_group, running_month)
 
 
